@@ -467,3 +467,8 @@ def test_18_limits_end_with_the_order(twiggy):
     preview = user.preview()
     assert preview["total"] > 500
     assert preview["max_total"] is None and preview["exclude_allergens"] == []
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_ping_answers_uptime_monitors(twiggy, method):
+    assert httpx.request(method, f"{twiggy.url}/ping", timeout=60).status_code == 200

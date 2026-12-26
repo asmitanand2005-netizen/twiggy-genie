@@ -31,7 +31,7 @@ def check_order(open_: OpenCart) -> None:
     if cap is not None and open_.total > cap:
         raise Refusal(
             "over_max_total",
-            f"The total of ₹{open_.total} is above the ₹{cap} limit set for this order. "
+            f"{open_.over_cap()}. "
             "Change the cart, or ask the user before sending a higher max_total.",
         )
 
@@ -50,8 +50,12 @@ def _reasons(open_: OpenCart) -> list[str]:
     return rules.second_confirmation_reasons(open_.total, open_.user.budget, open_.avoid)
 
 
-async def preview_order(user_id: int, max_total: int | None = None) -> PreviewResult:
-    await save_limits(user_id, max_total=max_total)
+async def preview_order(
+    user_id: int, max_total: int | None = None, exclude_allergens: list[str] | None = None
+) -> PreviewResult:
+    # Saved even if this preview is then refused. A new allergen also bumps the cart version,
+    # so a confirmation id from before the user mentioned it stops working.
+    await save_limits(user_id, exclude_allergens, max_total)
 
     async with transaction() as db:
         open_ = await open_cart(db, user_id)

@@ -6,6 +6,8 @@ server. Genie, its own chat agent, will use the same MCP tools.
 Every safety rule (allergens, diet, spending limits, confirmation) lives in the backend. The model
 can be wrong; the backend refuses.
 
+**Live:** https://twiggy-genie-gq13.onrender.com (MCP endpoint: `/mcp`)
+
 ## Run it locally
 
 You need [uv](https://docs.astral.sh/uv/) and Docker, which is used only for the local database.
@@ -20,7 +22,7 @@ Settings have working defaults; `.env.example` lists them.
 ## Get a test token
 
 ```
-curl -X POST http://localhost:8000/api/eval/token \
+curl -X POST https://twiggy-genie-gq13.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
@@ -33,7 +35,8 @@ Each call creates a new user and returns `{"token": "..."}`. Every field is opti
 The endpoint is `/mcp` (Streamable HTTP) and needs the header `Authorization: Bearer <token>`.
 
 With MCP Inspector: run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter
-`http://localhost:8000/mcp`, and add the header.
+`https://twiggy-genie-gq13.onrender.com/mcp`, and add the header. (Running locally, use
+`http://localhost:8000` in both places.)
 
 | Tool | What it does |
 |---|---|
@@ -61,7 +64,7 @@ deploy, open the service's deploys in Render and roll back to the last good one.
 After each deploy, check the live site in under a minute:
 
 ```
-uv run python -m scripts.smoke https://<your-site>
+uv run python -m scripts.smoke https://twiggy-genie-gq13.onrender.com
 ```
 
 ## Tests

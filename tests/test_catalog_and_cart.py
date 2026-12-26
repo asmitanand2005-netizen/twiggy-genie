@@ -26,6 +26,11 @@ BENGALURU = [
         ({"query": "masala dosa"}, lambda d, r: "Masala Dosa" in d["name"]),
         ({"query": "something spicy"}, lambda d, r: d["spice_level"] >= 3),
         ({"exclude_allergens": ["dairy"]}, lambda d, r: "dairy" not in d["allergens"]),
+        # Both limits must hold for the same dish, not for two dishes of one restaurant.
+        (
+            {"min_spice": 4, "max_price": 200},
+            lambda d, r: d["spice_level"] >= 4 and d["price"] <= 200,
+        ),
     ],
 )
 def test_filters_match_the_raw_data(twiggy, arguments, keep):
@@ -46,6 +51,19 @@ def test_eta_filter(twiggy):
     assert 0 < found["count"] <= everything
     for restaurant in found["restaurants"]:
         assert all(dish["eta_minutes"] <= 30 for dish in restaurant["top_dishes"])
+
+
+def test_spice_price_and_eta_apply_to_the_same_dish(twiggy):
+    limits = {"min_spice": 3, "max_price": 300, "max_eta_minutes": 30}
+    found = twiggy.user(city="Bengaluru").call("search_restaurants", limit=20, **limits).data
+    assert found["count"] > 0
+    for restaurant in found["restaurants"]:
+        assert restaurant["top_dishes"]
+        for dish in restaurant["top_dishes"]:
+            raw = DISHES[dish["dish_id"]]
+            assert raw["spice_level"] >= 3
+            assert raw["price"] <= 300
+            assert dish["eta_minutes"] <= 30
 
 
 def test_search_says_when_matches_were_unsafe(twiggy):

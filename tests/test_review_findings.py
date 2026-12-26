@@ -1,12 +1,17 @@
 """Bugs found by an independent review. Each test failed before its fix, or covers a gap."""
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import httpx
 import pytest
 
 from app import rules
 from app.errors import Refusal
 from app.services.query import Query, read
-from tests.helpers import DISHES, RESTAURANTS, sql
+from tests.helpers import DISHES, RESTAURANTS, TEST_DB_URL, sql
 
 ONE_USER = "(select user_id from confirmations where id = $1)"
 
@@ -280,3 +285,104 @@ def test_no_unsafe_dish_in_any_menu(twiggy):
 )
 def test_sample_intents_as_queries(text, expected):
     assert read(text) == expected
+
+
+# --- A restriction the user mentions only after seeing the preview ---
+
+PANEER = "D0458"  # Chilli Paneer, at R019: contains dairy and soy
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("preview_order", {}),
+        ("add_to_cart", {"dish_id": PANEER, "quantity": 1, "mode": "set"}),
+    ],
+)
+def test_no_dairy_said_after_the_preview(twiggy, tool, arguments):
+    user = twiggy.user()
+    user.add(PANEER)
+    old = user.preview()
+    reply = user.call(tool, **arguments, exclude_allergens=["milk"])
+    assert reply.code == "allergen_conflict"
+
+    assert user.place(old).code == "cart_changed", "the old id must not order the paneer"
+    assert user.call("preview_order").code == "allergen_conflict", "the limit must be remembered"
+    cart = user.call("view_cart").data
+    assert [i["dish_id"] for i in cart["items"]] == [PANEER]
+    assert cart["exclude_allergens"] == ["dairy"]
+    # The user is not stuck: the dish can still be removed.
+    assert user.add(PANEER, 0, mode="set")["items"] == []
+
+
+def test_two_late_allergens_one_known_one_not(twiggy):
+    user = twiggy.user()
+    user.add("D0001")
+    old = user.preview()
+    new = user.preview(exclude_allergens=["peanuts and sesame"])
+    assert new["exclude_allergens"] == ["peanut", "sesame"]
+    assert new["requires_second_confirmation"]
+    assert user.place(old).code == "cart_changed"
+
+
+@pytest.mark.local
+def test_reseeding_repairs_the_menu_and_keeps_orders(twiggy):
+    """Every deploy runs the seed again."""
+    user = twiggy.user()
+    user.add("D0001")
+    order_id = user.place(user.preview()).data["order_id"]
+    sql("update dishes set price = 1, allergens = '{}' where id = 'D0010'")
+    env = os.environ | {"DATABASE_URL": TEST_DB_URL}
+    subprocess.run([sys.executable, "-m", "app.seed"], env=env, check=True)
+
+    row = sql("select price, allergens from dishes where id = 'D0010'")[0]
+    assert (row["price"], row["allergens"]) == (DISHES["D0010"]["price"], ["peanut"])
+    assert sql("select count(*) from dishes")[0]["count"] == 3000
+    assert user.call("track_order", order_id=order_id).data["total"] == 363
+
+
+def test_lowering_the_cap_still_lets_the_user_cut_the_cart(twiggy):
+    user = twiggy.user()
+    user.add("D0001", 2)
+    old = user.preview()
+    assert user.call("preview_order", max_total=400).code == "over_max_total"
+    assert user.place(old).code == "over_max_total", "the new cap applies to the old id too"
+    user.add("D0001", 1, mode="set")
+    assert user.place(user.preview()).data["total"] == 363
+
+
+@pytest.mark.local
+def test_lost_reply_to_the_first_approval(twiggy):
+    """The client never saw the answer, so it sends the same id again."""
+    user = twiggy.user(budget=5000)
+    user.add("D0001", 6)  # 6 x 343 + 20 = 2078
+    first = user.preview()
+    approved = "select first_approved_at from carts order by 1 desc nulls last"
+    assert user.place(first).data["status"] == "needs_second_confirmation"
+    before = sql(approved)[0]
+    again = user.place(first)
+    assert again.data["status"] == "needs_second_confirmation"
+    assert again.data["order_id"] is None
+    assert sql(approved)[0] == before, "a retry must not extend the deadline"
+    second = user.preview()
+    order_id = user.place(second).data["order_id"]
+    assert order_id
+    assert user.place(second).data["order_id"] == order_id
+
+
+def test_over_the_cap_says_by_how_much(twiggy):
+    user = twiggy.user()
+    total = "₹343 + ₹20 delivery = ₹363, which is ₹13 above the ₹350 limit"
+    added = user.call("add_to_cart", dish_id="D0001", max_total=350).data
+    assert any(total in warning for warning in added["warnings"])
+    refused = user.call("preview_order")
+    assert refused.code == "over_max_total"
+    assert total in refused.data["message"]
+    assert user.call("view_cart").data["max_total"] == 350
+
+
+def test_the_app_never_uses_the_sample_intents():
+    root = Path(__file__).parent.parent
+    code = [*root.glob("app/**/*.py"), *root.glob("migrations/**/*.py"), root / "render.yaml"]
+    assert len(code) > 15
+    assert not [str(file) for file in code if "intents" in file.read_text(encoding="utf-8")]

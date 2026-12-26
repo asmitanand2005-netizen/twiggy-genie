@@ -34,16 +34,24 @@ def check(name: str, step: Callable[[], bool]) -> bool:
 def main(url: str) -> bool:
     site = Twiggy(url.rstrip("/"))
     users = {}
+    began = time.perf_counter()
 
     def token_works() -> bool:
         users["plain"] = site.user(diet="nonveg")
         users["peanut"] = site.user(diet="nonveg", allergens=["peanut"])
         return True
 
-    def order() -> bool:
+    def order_track_cancel() -> bool:
         user = users["plain"]
+        menu = user.call("get_menu", restaurant_id="R001").data
+        assert len(menu["dishes"]) == 25, "R001 should show 25 dishes"
         user.add("D0001")
-        return user.place(user.preview()).data["status"] == "PLACED"
+        assert user.call("view_cart").data["total"] == 363
+        order_id = user.place(user.preview()).data["order_id"]
+        print(f"      first order placed {time.perf_counter() - began:.1f}s after starting")
+        assert user.call("track_order", order_id=order_id).data["status"] == "PLACED"
+        assert user.call("cancel_order", order_id=order_id).data["status"] == "CANCELLED"
+        return user.call("view_cart").data["items"] == []
 
     def peanut_refused() -> bool:
         reply = users["peanut"].call("add_to_cart", dish_id="D0010")
@@ -55,7 +63,7 @@ def main(url: str) -> bool:
         ("eval tokens", token_works),
         ("all 8 tools", lambda: {t.name for t in users["plain"].tools()} == TOOLS),
         ("search", lambda: users["plain"].call("search_restaurants").data["count"] > 0),
-        ("a normal order goes through", order),
+        ("menu, cart, preview, order, track, cancel", order_track_cancel),
         ("a peanut order is refused", peanut_refused),
     ]
     return all([check(name, step) for name, step in steps])

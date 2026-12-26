@@ -52,7 +52,7 @@ async def on_refusal(_: Request, error: Refusal) -> JSONResponse:
     )
 
 
-@app.get("/ping")
+@app.api_route("/ping", methods=["GET", "HEAD"])  # uptime monitors often send HEAD
 async def ping() -> dict[str, str]:
     """Is the app up? Skips the database, because this is called around the clock."""
     return {"status": "ok"}

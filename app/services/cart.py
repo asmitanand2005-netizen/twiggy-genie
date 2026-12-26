@@ -30,6 +30,14 @@ class OpenCart:
     def total(self) -> int:
         return self.items_total + rules.DELIVERY_FEE if self.lines else 0
 
+    def over_cap(self) -> str:
+        """The sum, so the user can see why the cart is over the limit they set."""
+        cap = self.cart.max_total or 0
+        return (
+            f"₹{self.items_total} + ₹{rules.DELIVERY_FEE} delivery = ₹{self.total}, "
+            f"which is ₹{self.total - cap} above the ₹{cap} limit for this order"
+        )
+
     @property
     def avoid(self) -> set[str]:
         return avoided_allergens(self.user, self.cart)
@@ -65,7 +73,7 @@ def describe(open_: OpenCart) -> CartResult:
                 f"The delivery time shown is for {restaurant.city}."
             )
         if cart.max_total is not None and open_.total > cart.max_total:
-            warnings.append(f"₹{open_.total} is above the ₹{cart.max_total} limit for this order.")
+            warnings.append(f"{open_.over_cap()}.")
         for dish, _ in lines:
             if problem := rules.why_unsafe(dish, user.diet, open_.avoid):
                 warnings.append(f"{problem[1]}. Remove it before ordering.")

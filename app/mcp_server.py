@@ -204,7 +204,10 @@ async def add_to_cart(
     ] = None,
     mode: Annotated[
         Literal["add", "set"],
-        Field(description="add = this many more; set = exactly this many, 0 removes the dish"),
+        Field(
+            description="add = this many more; set = exactly this many, 0 removes the dish. "
+            "set is safe to repeat if a reply was lost"
+        ),
     ] = "add",
     replace_dish_id: Annotated[
         str | None,
@@ -244,9 +247,10 @@ async def preview_order(
         Rupees | None,
         Field(description="Change the spending cap. Leave out to keep the current one"),
     ] = None,
+    exclude_allergens: ExcludeAllergens = None,
 ) -> PreviewResult:
     """Check the cart and get a confirmation_id, valid for 10 minutes. Orders nothing."""
-    return await checkout.preview_order(current_user(), max_total)
+    return await checkout.preview_order(current_user(), max_total, exclude_allergens)
 
 
 @mcp.tool(annotations=COMMITS)
