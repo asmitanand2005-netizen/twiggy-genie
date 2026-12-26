@@ -1,0 +1,123 @@
+"""The language model. One function: send messages and tools, get text or tool calls back.
+
+This is the OpenAI chat format, which Gemini and most other providers accept, so changing
+provider means changing settings and not code.
+"""
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx2
+
+from app.config import settings
+
+log = logging.getLogger("twiggy.genie")
+
+TIMEOUT = httpx2.Timeout(45, connect=10)
+RETRY_AFTER_SECONDS = 1.5
+
+
+class ModelUnavailable(Exception):
+    """No model could answer. The message is safe to show the user."""
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any] | None  # None if the model wrote broken JSON
+
+
+@dataclass
+class Answer:
+    text: str
+    tool_calls: list[ToolCall]
+    # The model's message exactly as it came. It must go back unchanged: Gemini attaches a
+    # signature to tool calls and rejects a conversation where it is missing.
+    raw: dict[str, Any]
+
+
+@dataclass
+class Usage:
+    """Tokens spent in one turn, for the cost figure in the evals."""
+
+    model: str = ""
+    requests: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+@dataclass
+class Model:
+    usage: Usage = field(default_factory=Usage)
+
+    async def complete(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+    ) -> Answer:
+        """Try the main model, then the fallback, which has its own free quota."""
+        if not settings.gemini_api_key:
+            raise ModelUnavailable("Genie is not switched on yet: the site has no model key.")
+        for name in settings.models:
+            for attempt in (1, 2):
+                reply = await self._send(name, messages, tools)
+                if reply is not None and reply.status_code == 200:
+                    if answer := self._read(name, reply):
+                        return answer
+                elif reply is not None and reply.status_code < 500:
+                    break  # out of quota, or a bad request: the same call will not work again
+                if attempt == 1:
+                    await asyncio.sleep(RETRY_AFTER_SECONDS)
+        raise ModelUnavailable("Genie is busy right now. Please try again in a minute.")
+
+    async def _send(
+        self, name: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+    ) -> httpx2.Response | None:
+        body: dict[str, Any] = {"model": name, "messages": messages, "reasoning_effort": "low"}
+        if tools:
+            body["tools"] = tools
+        try:
+            async with httpx2.AsyncClient(timeout=TIMEOUT) as http:
+                reply = await http.post(
+                    f"{settings.gemini_base_url.rstrip('/')}/chat/completions",
+                    json=body,
+                    headers={"Authorization": f"Bearer {settings.gemini_api_key}"},
+                )
+        except httpx2.HTTPError as error:
+            log.warning("model=%s failed: %s", name, type(error).__name__)
+            return None
+        if reply.status_code != 200:
+            log.warning("model=%s status=%d %s", name, reply.status_code, reply.text[:300])
+        return reply
+
+    def _read(self, name: str, reply: httpx2.Response) -> Answer | None:
+        try:
+            data = reply.json()
+            message = data["choices"][0]["message"]
+        except (ValueError, LookupError, TypeError):
+            log.warning("model=%s sent an unreadable answer", name)
+            return None
+        usage = data.get("usage") or {}
+        self.usage.model = name
+        self.usage.requests += 1
+        self.usage.prompt_tokens += usage.get("prompt_tokens") or 0
+        # total - prompt, because thinking tokens are billed but not always listed.
+        total = (usage.get("total_tokens") or 0) - (usage.get("prompt_tokens") or 0)
+        self.usage.completion_tokens += max(total, usage.get("completion_tokens") or 0)
+        calls = [_tool_call(call) for call in message.get("tool_calls") or []]
+        text = message.get("content") or ""
+        if not calls and not text.strip():
+            return None  # an empty answer is worth one retry
+        return Answer(text=text, tool_calls=calls, raw={"role": "assistant", **message})
+
+
+def _tool_call(call: dict[str, Any]) -> ToolCall:
+    try:
+        arguments = json.loads(call["function"].get("arguments") or "{}")
+    except ValueError:
+        arguments = None
+    if not isinstance(arguments, dict):
+        arguments = None
+    return ToolCall(id=call.get("id") or "", name=call["function"]["name"], arguments=arguments)

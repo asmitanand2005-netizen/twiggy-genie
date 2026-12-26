@@ -18,6 +18,22 @@ class Settings(BaseSettings):
     )
     allowed_origins: str = "http://localhost:6274,http://localhost:5173"
     sim_speed: float = 1.0
+    port: int = 8000  # Render sets PORT
+
+    # Genie's model. The fallback is used when the first is out of quota or down.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+    @cached_property
+    def models(self) -> list[str]:
+        return [m for m in (self.gemini_model, self.gemini_fallback_model) if m]
+
+    @cached_property
+    def own_mcp_url(self) -> str:
+        """Genie runs inside this app, so it reaches /mcp without leaving the machine."""
+        return f"http://127.0.0.1:{self.port}/mcp"
 
     @cached_property
     def async_database_url(self) -> str:

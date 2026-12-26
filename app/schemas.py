@@ -120,6 +120,15 @@ class OrderResult(BaseModel):
     can_cancel: bool
 
 
+class Profile(BaseModel):
+    email: str
+    diet: str
+    allergens: list[str]
+    budget: int | None
+    city: str
+    address: str
+
+
 class RefusalResult(BaseModel):
     """The request was understood but not allowed. Nothing was ordered."""
 

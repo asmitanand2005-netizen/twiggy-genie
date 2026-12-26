@@ -46,6 +46,18 @@ async def track_order(user_id: int, order_id: str) -> OrderResult:
         return await describe(db, await _own_order(db, user_id, order_id))
 
 
+async def list_orders(user_id: int, limit: int = 20) -> list[OrderResult]:
+    """Newest first."""
+    async with transaction() as db:
+        found = await db.scalars(
+            select(Order)
+            .where(Order.user_id == user_id)
+            .order_by(Order.placed_at.desc())
+            .limit(limit)
+        )
+        return [await describe(db, order) for order in found.all()]
+
+
 async def cancel_order(user_id: int, order_id: str) -> OrderResult:
     async with transaction() as db:
         order = await _own_order(db, user_id, order_id)

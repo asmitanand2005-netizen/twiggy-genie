@@ -10,11 +10,13 @@ from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import text
 
+from app.api import auth, chat, shop
 from app.api import eval as eval_api
 from app.config import settings
 from app.db import engine, transaction
 from app.errors import Refusal
 from app.mcp_server import mcp
+from app.schemas import RefusalResult
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -36,6 +38,17 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Twiggy", lifespan=lifespan)
+
+STATUS_CODES = {  # refusals not listed here are a plain 400
+    "wrong_login": 401,
+    "order_not_found": 404,
+    "conversation_not_found": 404,
+    "confirmation_not_found": 404,
+    "restaurant_not_found": 404,
+    "dish_not_found": 404,
+    "email_taken": 409,
+    "too_many_attempts": 429,
+}
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.origins,
@@ -47,9 +60,9 @@ app.add_middleware(
 
 @app.exception_handler(Refusal)
 async def on_refusal(_: Request, error: Refusal) -> JSONResponse:
-    return JSONResponse(
-        {"ok": False, "code": error.code, "message": error.message}, status_code=400
-    )
+    body = RefusalResult(code=error.code, message=error.message, alternatives=error.alternatives)
+    status = STATUS_CODES.get(error.code, 400)
+    return JSONResponse(body.model_dump(mode="json"), status_code=status)
 
 
 @app.api_route("/ping", methods=["GET", "HEAD"])  # uptime monitors often send HEAD
@@ -67,4 +80,7 @@ async def health() -> dict[str, str]:
 
 
 app.include_router(eval_api.router)
+app.include_router(auth.router)
+app.include_router(shop.router)
+app.include_router(chat.router)
 app.mount("/", mcp_app)  # serves /mcp. Last, because it catches every other path

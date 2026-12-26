@@ -136,6 +136,30 @@ class Order(Base):
     cancelled_at: Mapped[datetime | None]
 
 
+class Conversation(Base):
+    """One chat with Genie."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # The question Genie asked last, if a plain "yes" would answer it. See genie/history.py.
+    pending: Mapped[dict[str, Any] | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    __table_args__ = (CheckConstraint("role in ('user', 'assistant')"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
+    role: Mapped[str]
+    text: Mapped[str]
+    data: Mapped[dict[str, Any]] = mapped_column(default=dict)  # dishes shown, tool trace, preview
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class OrderItem(Base):
     """Name and price are copied, so a later menu change does not rewrite history."""
 

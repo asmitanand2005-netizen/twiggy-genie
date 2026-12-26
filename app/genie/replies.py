@@ -1,0 +1,94 @@
+"""Checks on what Genie says, and the texts that code writes itself."""
+
+import re
+from typing import Any
+
+_DISH_ID = re.compile(r"\s*[\[(]?\b(D\d{4})\b[\])]?")
+_AMOUNT = re.compile(
+    r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]*)|\b(\d[\d,]*)\s*(?:₹|rs\b|rupees?\b|inr\b|/-)", re.IGNORECASE
+)
+_CLAIMS_ORDER = re.compile(
+    r"\border (?:is|has been|was|got) (?:now )?(?:placed|confirmed)\b"
+    r"|\b(?:i(?:'ve| have)? |successfully )placed (?:your|the|an) order\b"
+    r"|\border placed\b",
+    re.IGNORECASE,
+)
+
+
+def take_dish_ids(text: str) -> tuple[str, list[str]]:
+    """'Try Masala Dosa [D0001]' -> ('Try Masala Dosa', ['D0001'])."""
+    ids = list(dict.fromkeys(_DISH_ID.findall(text)))
+    clean = _DISH_ID.sub("", text)
+    return re.sub(r"[ \t]+([,.;:!?])", r"\1", clean).strip(), ids
+
+
+def amounts_in(text: str) -> set[int]:
+    """Rupee amounts written in a text."""
+    return {int((a or b).replace(",", "")) for a, b in _AMOUNT.findall(text)}
+
+
+def amounts_from(data: Any) -> set[int]:
+    """Rupee amounts in a tool result: price fields, and amounts inside messages."""
+    if isinstance(data, dict):
+        found: set[int] = set()
+        for key, value in data.items():
+            if key in ("price", "line_total", "items_total", "delivery_fee", "total", "max_total"):
+                found |= {value} if isinstance(value, int) else set()
+            else:
+                found |= amounts_from(value)
+        return found
+    if isinstance(data, list):
+        return set().union(*(amounts_from(item) for item in data))
+    return amounts_in(data) if isinstance(data, str) else set()
+
+
+def problems(text: str, known_amounts: set[int], has_order: bool) -> list[str]:
+    """What is untrue in this reply, as far as code can tell."""
+    found = []
+    if invented := sorted(amounts_in(text) - known_amounts):
+        listed = ", ".join(f"₹{amount}" for amount in invented)
+        found.append(f"{listed} did not come from any tool result.")
+    if not has_order and _CLAIMS_ORDER.search(text):
+        found.append("It says an order was placed, but no order exists.")
+    return found
+
+
+def without_problems(text: str, known_amounts: set[int], has_order: bool) -> str:
+    """The last resort: drop each sentence that is still untrue."""
+    kept = [
+        sentence
+        for sentence in re.split(r"(?<=[.!?])(?=\s)|(?<=\n)", text)
+        if not problems(sentence, known_amounts, has_order)
+    ]
+    return "".join(kept).strip()
+
+
+def without_questions(text: str) -> str:
+    """Before a preview, so that the only question a 'yes' can answer is ours."""
+    kept = [s for s in re.split(r"(?<=[.!?])(?=\s)|(?<=\n)", text) if not s.strip().endswith("?")]
+    return "".join(kept).strip()
+
+
+def preview_text(preview: dict[str, Any]) -> str:
+    lines = [f"Your order from {preview['restaurant_name']}:"]
+    lines += [f"- {i['quantity']} × {i['name']}, ₹{i['line_total']}" for i in preview["items"]]
+    lines.append(f"- Delivery, ₹{preview['delivery_fee']}")
+    lines.append(f"Total ₹{preview['total']}, in about {preview['eta_minutes']} minutes.")
+    lines.append(f"Delivering to: {preview['address']}")
+    reasons = preview["second_confirmation_reasons"]
+    lines += [f"Please note: {note}" for note in dict.fromkeys([*reasons, *preview["warnings"]])]
+    if not reasons:
+        lines.append("\nShall I place this order?")
+    elif preview["confirmation_stage"] == 1:
+        lines.append("\nBecause of this I will ask you twice. Do you want to go ahead?")
+    else:
+        lines.append("\nNothing is ordered yet. Second check: shall I place this order?")
+    return "\n".join(lines)
+
+
+def receipt_text(placed: dict[str, Any]) -> str:
+    return (
+        f"Your order is placed. Total ₹{placed['total']}, arriving in about "
+        f"{placed['eta_minutes']} minutes. Order number: {placed['order_id']}\n"
+        "You can cancel it until the kitchen starts."
+    )
