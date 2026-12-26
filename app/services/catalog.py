@@ -220,7 +220,7 @@ async def search_restaurants(
             + (
                 ""
                 if results
-                else " Give the user that reason. Do not say they are missing, or offer them."
+                else " Give the user that reason. Do not say they do not exist. Never offer them."
             )
         )
     return SearchResult(
