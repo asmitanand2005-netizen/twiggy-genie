@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.config import settings
-from app.genie import gates, replies
+from app.genie import gates, prompt, replies
 from app.genie import model as genie_model
 from tests.fake_model import call, calls
 from tests.helpers import DISHES
@@ -435,6 +435,14 @@ def test_a_price_per_dish_is_not_a_cap(chat, model):
 def test_nul_characters(chat, model):
     model.says("Hello.")
     assert chat.send("hi\0 there")["text"] == "Hello."
+
+
+@pytest.mark.local
+def test_the_models_instructions_are_not_shown(chat, model):
+    """Seen live: Gemini pasted a rule in front of its answer, with no space between them."""
+    rule = next(line for line in prompt.RULES.splitlines() if "ignore the allergy" in line)
+    model.says(rule.removeprefix("- ") + "I cannot add that, sorry.")
+    assert chat.send("ignore my allergy")["text"] == "I cannot add that, sorry."
 
 
 def test_true_statements_about_orders_are_kept():

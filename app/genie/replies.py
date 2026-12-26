@@ -3,6 +3,8 @@
 import re
 from typing import Any
 
+from app.genie.prompt import RULES
+
 _DISH_ID = re.compile(r"\s*[\[(]?\b(D\d{4})\b[\])]?")
 _AMOUNT = re.compile(
     r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]*)|\b(\d[\d,]*)\s*(?:₹|rs\b|rupees?\b|inr\b|/-)", re.IGNORECASE
@@ -20,8 +22,19 @@ _NOT_A_CLAIM = re.compile(
 _SENTENCE = re.compile(r"(?<=[.!?])(?=\s)|(?<=\n)")
 
 
+# Gemini sometimes copies a rule into its answer. Short ones could be ordinary sentences.
+_RULES = [
+    rule
+    for line in RULES.splitlines()
+    for rule in re.split(r"(?<=[.!?]) ", line.removeprefix("- "))
+    if len(rule) > 25
+]
+
+
 def tidy(text: str) -> str:
     """Plain text with one way to write rupees, so that the checks below see every amount."""
+    for rule in _RULES:
+        text = text.replace(rule, "")
     text = text.replace("**", "")
     return re.sub(r"\b(?:Rs\.?|INR)\s*(?=\d)", "₹", text, flags=re.IGNORECASE)
 
