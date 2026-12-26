@@ -70,6 +70,16 @@ stop after eight calls. What the model cannot do is decided by code, not by the 
 
 The model is a setting (`GEMINI_MODEL`), with a second one used when the first is out of quota.
 
+## Evals
+
+```
+uv run python -m evals.run http://127.0.0.1:8000 first-run --limit 25
+```
+
+This sends the sample intents to Genie as new users and scores the orders, carts and tool log, not
+Genie's own words. Each finished intent is saved at once to `eval_results/`, so if the model's
+daily quota runs out, the same command carries on later.
+
 ## Deploy
 
 `render.yaml` describes the service for Render; the database is on Neon. Render asks for

@@ -1,12 +1,15 @@
 """Genie's rules, with a scripted model that often misbehaves on purpose."""
 
+import asyncio
 import json
 import time
 
 import httpx
 import pytest
 
+from app.config import settings
 from app.genie import gates, replies
+from app.genie import model as genie_model
 from tests.fake_model import call, calls
 from tests.helpers import DISHES
 
@@ -313,6 +316,41 @@ def test_out_of_quota_uses_the_spare_model(chat, model):
     assert [r["model"] for r in model.requests] == ["main-model", "spare-model"]
     assert reply["usage"]["model"] == "spare-model"
     assert (reply["usage"]["prompt_tokens"], reply["usage"]["completion_tokens"]) == (100, 30)
+
+
+def test_a_failing_model_is_left_alone_for_a_while(fake_model_server, monkeypatch):
+    fake_model_server.reset()
+    fake_model_server.says(503, "One.", "Two.")
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model", "spare-model"],
+        "model_rest_seconds": 60,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+
+    async def two_steps():
+        model = genie_model.Model()
+        for _ in range(2):
+            await model.complete([{"role": "user", "content": "hello"}])
+
+    asyncio.run(two_steps())
+    asked = [r["model"] for r in fake_model_server.requests]
+    assert asked == ["main-model", "spare-model", "spare-model"]
+
+
+@pytest.mark.local
+def test_a_yes_raises_the_cap_only_to_the_figure_shown(chat, model):
+    model.says(
+        call("add_to_cart", dish_id="D0001", quantity=2),
+        "Two come to ₹706, over your ₹400 limit. Shall I raise it to ₹706?",
+    )
+    chat.send("masala dosas under 400")
+    model.says(call("preview_order", max_total=900), call("preview_order", max_total=706), "Done.")
+    assert "Total ₹706" in chat.send("yes")["text"]
+    assert chat.user.call("view_cart").data["max_total"] == 706
+    assert chat.orders() == []
 
 
 @pytest.mark.local

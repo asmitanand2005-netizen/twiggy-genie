@@ -22,9 +22,12 @@ class Settings(BaseSettings):
 
     # Genie's model. The fallback is used when the first is out of quota or down.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
-    gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+    # After a failure, leave that model alone for this long, so users do not wait for it again.
+    model_rest_seconds: float = 60
 
     @cached_property
     def models(self) -> list[str]:

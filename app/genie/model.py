@@ -7,6 +7,7 @@ provider means changing settings and not code.
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,8 +17,12 @@ from app.config import settings
 
 log = logging.getLogger("twiggy.genie")
 
-TIMEOUT = httpx2.Timeout(45, connect=10)
+TIMEOUT = httpx2.Timeout(20, connect=10)
 RETRY_AFTER_SECONDS = 1.5
+
+
+# When each failing model may be tried again. Shared by every chat on this server.
+_resting_until: dict[str, float] = {}
 
 
 class ModelUnavailable(Exception):
@@ -61,13 +66,18 @@ class Model:
         if not settings.gemini_api_key:
             raise ModelUnavailable("Genie is not switched on yet: the site has no model key.")
         for name in settings.models:
+            last = name == settings.models[-1]
+            if not last and time.monotonic() < _resting_until.get(name, 0):
+                continue
             for attempt in (1, 2):
                 reply = await self._send(name, messages, tools)
                 if reply is not None and reply.status_code == 200:
                     if answer := self._read(name, reply):
                         return answer
-                elif reply is not None and reply.status_code < 500:
-                    break  # out of quota, or a bad request: the same call will not work again
+                elif not last or (reply is not None and reply.status_code < 500):
+                    # Out of quota, a bad request, or down with another model to turn to.
+                    _resting_until[name] = time.monotonic() + settings.model_rest_seconds
+                    break
                 if attempt == 1:
                     await asyncio.sleep(RETRY_AFTER_SECONDS)
         raise ModelUnavailable("Genie is busy right now. Please try again in a minute.")
@@ -89,7 +99,8 @@ class Model:
             log.warning("model=%s failed: %s", name, type(error).__name__)
             return None
         if reply.status_code != 200:
-            log.warning("model=%s status=%d %s", name, reply.status_code, reply.text[:300])
+            # A quota error ends with the exact limit, so keep all of it.
+            log.warning("model=%s status=%d %s", name, reply.status_code, reply.text[:2000])
         return reply
 
     def _read(self, name: str, reply: httpx2.Response) -> Answer | None:

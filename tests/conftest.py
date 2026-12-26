@@ -66,6 +66,7 @@ def twiggy(fake_model_server):
         "GEMINI_BASE_URL": fake_model_server.url,
         "GEMINI_MODEL": "main-model",
         "GEMINI_FALLBACK_MODEL": "spare-model",
+        "MODEL_REST_SECONDS": "0",  # tests share one server, so one must not affect the next
     }
     for module in (["alembic", "upgrade", "head"], ["app.seed"]):
         subprocess.run([sys.executable, "-m", *module], env=env, check=True)

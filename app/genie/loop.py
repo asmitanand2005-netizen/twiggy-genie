@@ -202,7 +202,7 @@ class Turn:
             problem = "You already have this answer above. Change the search, or reply now."
         elif self._raises_cap(call.arguments):
             problem = (
-                "Only the user can raise their spending cap, by giving a new figure. Ask for one, "
+                "Only the user can raise their spending cap. State the exact new total and ask, "
                 "or mention the 'Clear cart and limits' button next to the cart."
             )
         if problem:
@@ -237,7 +237,11 @@ class Turn:
             wanted = float(wanted)  # the server accepts "900" too
         except (TypeError, ValueError):
             return True
-        return wanted > self.cap and int(wanted) not in gates.numbers_in(self.message)
+        said = self.message
+        if gates.is_yes(said) and self.past.up_to_date and self.past.messages:
+            # "It comes to ₹564, shall I raise your limit?" "yes": they agreed to that figure.
+            said = self.past.messages[-1].text
+        return wanted > self.cap and wanted not in gates.numbers_in(said)
 
     # --- The reply ---
 
