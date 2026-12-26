@@ -1,6 +1,7 @@
 """Searching restaurants and reading menus. Only dishes that are safe for the user come back."""
 
 from collections import Counter
+from collections.abc import Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,17 +18,9 @@ from app.schemas import (
     RestaurantMatch,
     SearchResult,
 )
+from app.services.query import content_words, matches, read
 
 TOP_DISHES = 5
-SPICY, MILD = 3, 1
-
-# Words people type that describe no particular dish.
-_FILLER = set(
-    "a an and any breakfast dinner dish eat food for from good i in item light lunch me meal "
-    "my nice of or order please restaurant snack some something the to want with".split()
-)
-# Words that mean a filter, because no dish has them in its name.
-_FILTER_WORDS = {"spicy", "hot", "mild", "veg", "vegetarian", "jain"}
 
 
 def avoided_allergens(user: User, cart: Cart, extra: list[str] | None = None) -> set[str]:
@@ -75,20 +68,23 @@ def restaurant_fields(restaurant: Restaurant) -> dict[str, object]:
     }
 
 
-def _matches(words: list[str], dish: Dish) -> bool:
+def _is_wanted(choices: list[list[str]], dish: Dish) -> bool:
     """The words describe the dish ("chinese noodles") or name its restaurant ("spice house").
 
     The two are never mixed, or "masala dosa" would find a Crab Masala at Dosa Cafe. One word
     alone never means a restaurant, or "dosa" would find everything Dosa Cafe sells.
     """
-
-    def all_in(text: str) -> bool:
-        names = rules.simplify(text).split()
-        return all(any(name.startswith(word) for name in names) for word in words)
-
-    return all_in(f"{dish.name} {dish.restaurant.cuisine}") or (
-        len(words) > 1 and all_in(dish.restaurant.name)
+    described = f"{dish.name} {dish.restaurant.cuisine}"
+    return not choices or any(
+        matches(words, described) or (len(words) > 1 and matches(words, dish.restaurant.name))
+        for words in choices
     )
+
+
+def _stricter(a: float | None, b: float | None, pick: Callable[..., float]) -> float | None:
+    """Combine a filter given as an argument with the same one read from the query."""
+    given = [value for value in (a, b) if value is not None]
+    return pick(given) if given else None
 
 
 async def search_restaurants(
@@ -106,20 +102,19 @@ async def search_restaurants(
     max_spice: int | None = None,
     limit: int = 10,
 ) -> SearchResult:
-    words = [w for w in rules.simplify(query or "").split() if w not in _FILLER]
-    if {"spicy", "hot"} & set(words) and min_spice is None:
-        min_spice = SPICY
-    if "mild" in words and max_spice is None:
-        max_spice = MILD
-    if {"veg", "vegetarian"} & set(words):
-        veg = True
-    jain_only = "jain" in words
-    words = [w for w in words if w not in _FILTER_WORDS]
+    asked = read(query or "")
+    veg_type = "veg" if veg else asked.veg_type
+    max_price = _stricter(max_price, asked.max_price, min)
+    max_eta_minutes = _stricter(max_eta_minutes, asked.max_eta_minutes, min)
+    min_spice = _stricter(min_spice, asked.min_spice, max)
+    max_spice = _stricter(max_spice, asked.max_spice, min)
+    exclude = [*(exclude_allergens or []), *asked.exclude_allergens]
+    cuisine_words = content_words(cuisine or "")
 
     async with transaction() as db:
         user, cart = await db.get_one(User, user_id), await db.get_one(Cart, user_id)
         city = geo.normalise_city(city) if city else user.city
-        avoid = avoided_allergens(user, cart, exclude_allergens)
+        avoid = avoided_allergens(user, cart, exclude)
 
         # Plain filters run in SQL. Safety runs in Python so that rules.py stays the only copy.
         statement = (
@@ -129,10 +124,10 @@ async def search_restaurants(
             .where(Restaurant.city == city, Restaurant.is_open)
             .order_by(Dish.rating.desc(), Dish.id)
         )
-        if jain_only:
+        if asked.jain:
             statement = statement.where(Dish.jain_friendly)
-        if veg:
-            statement = statement.where(Dish.veg_type == "veg")
+        if veg_type:
+            statement = statement.where(Dish.veg_type == veg_type)
         if max_price is not None:
             statement = statement.where(Dish.price <= max_price)
         if min_rating is not None:
@@ -145,12 +140,13 @@ async def search_restaurants(
 
     by_restaurant: dict[str, list[Dish]] = {}
     hidden: Counter[str] = Counter()
-    wanted_cuisine = rules.simplify(cuisine or "")
+    recognised = False
     for dish in dishes:
-        if wanted_cuisine not in rules.simplify(dish.restaurant.cuisine):
+        if not matches(cuisine_words, dish.restaurant.cuisine):
             continue
-        if not _matches(words, dish):
+        if not _is_wanted(asked.choices, dish):
             continue
+        recognised = True
         eta = dish.prep_minutes + travel_minutes(user, dish.restaurant)
         if max_eta_minutes is not None and eta > max_eta_minutes:
             continue
@@ -159,7 +155,7 @@ async def search_restaurants(
             continue
         by_restaurant.setdefault(dish.restaurant_id, []).append(dish)
 
-    matches = [
+    results = [
         RestaurantMatch(
             **restaurant_fields(found[0].restaurant),
             matching_dish_count=len(found),
@@ -167,9 +163,15 @@ async def search_restaurants(
         )
         for found in by_restaurant.values()
     ]
-    matches.sort(key=lambda m: (-m.rating, m.restaurant_id))
+    results.sort(key=lambda m: (-m.rating, m.restaurant_id))
     warnings = _warnings(avoid)
-    if not matches:
+    if not recognised and (asked.choices or cuisine_words):
+        searched = " / ".join(" ".join(words) for words in [*asked.choices, cuisine_words] if words)
+        warnings.append(
+            f"No open restaurant in {city} has '{searched}' within these limits. "
+            "Try a simpler query, or other filters, before telling the user."
+        )
+    elif not results:
         warnings.append("Nothing matches. Tell the user, and offer to relax one of their limits.")
     if hidden:
         warnings.append(
@@ -177,7 +179,7 @@ async def search_restaurants(
             f"{hidden['allergen_conflict']} for allergens, {hidden['diet_conflict']} for diet."
         )
     return SearchResult(
-        city=city, count=len(matches), restaurants=matches[:limit], warnings=warnings
+        city=city, count=len(results), restaurants=results[:limit], warnings=warnings
     )
 
 

@@ -17,6 +17,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from app.config import settings
 from app.errors import Refusal
+from app.inputs import Allergens, Rupees
 from app.schemas import (
     CartResult,
     MenuResult,
@@ -94,6 +95,8 @@ class TwiggyMCP(MCPServer):
                 f"{name} has no argument {', '.join(unknown)}. "
                 f"It accepts: {', '.join(sorted(known)) or 'none'}.",
             )
+        # Models often send null for "not given".
+        arguments = {key: value for key, value in arguments.items() if value is not None}
         try:
             return await super().call_tool(name, arguments, context)
         except Exception as error:
@@ -133,7 +136,7 @@ CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_wor
 COMMITS = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 ExcludeAllergens = Annotated[
-    list[str] | None,
+    Allergens | None,
     Field(
         description="Extra allergens to avoid, e.g. ['peanut']. Adds to the profile's allergens, "
         "never replaces them."
@@ -157,13 +160,15 @@ async def search_restaurants(
     veg: Annotated[bool | None, Field(description="true = vegetarian dishes only")] = None,
     exclude_allergens: ExcludeAllergens = None,
     max_price: Annotated[
-        int | None, Field(ge=1, description="Highest price of one dish, before the delivery fee")
+        Rupees | None, Field(description="Highest price of one dish, before the delivery fee")
     ] = None,
     min_rating: Annotated[float | None, Field(ge=0, le=5, description="Restaurant rating")] = None,
-    max_eta_minutes: Annotated[int | None, Field(ge=1, description="Delivery time limit")] = None,
+    max_eta_minutes: Annotated[
+        int | None, Field(ge=1, le=1440, description="Delivery time limit")
+    ] = None,
     min_spice: Annotated[int | None, Field(ge=0, le=5, description="3 or more is spicy")] = None,
     max_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
-    limit: Annotated[int, Field(ge=1, le=20)] = 10,
+    limit: Annotated[int, Field(ge=1, le=100)] = 10,
 ) -> SearchResult:
     """Find open restaurants with dishes that match and are safe for the user."""
     return await catalog.search_restaurants(
@@ -207,13 +212,23 @@ async def add_to_cart(
     ] = None,
     exclude_allergens: ExcludeAllergens = None,
     max_total: Annotated[
-        int | None,
-        Field(ge=1, description="Spending cap for this order, delivery fee included. Remembered"),
+        Rupees | None,
+        Field(description="Spending cap for this order, delivery fee included. Remembered"),
+    ] = None,
+    restaurant_id: Annotated[
+        str | None, Field(description="Optional check that this restaurant sells the dish")
     ] = None,
 ) -> CartResult:
     """Add a dish, change its quantity, remove it, or swap it. Unsafe dishes are refused."""
     return await cart.add_to_cart(
-        current_user(), dish_id, quantity, mode, replace_dish_id, exclude_allergens, max_total
+        current_user(),
+        dish_id,
+        quantity,
+        mode,
+        replace_dish_id,
+        exclude_allergens,
+        max_total,
+        restaurant_id,
     )
 
 
@@ -226,8 +241,8 @@ async def view_cart() -> CartResult:
 @mcp.tool(annotations=CHANGES)
 async def preview_order(
     max_total: Annotated[
-        int | None,
-        Field(ge=1, description="Change the spending cap. Leave out to keep the current one"),
+        Rupees | None,
+        Field(description="Change the spending cap. Leave out to keep the current one"),
     ] = None,
 ) -> PreviewResult:
     """Check the cart and get a confirmation_id, valid for 10 minutes. Orders nothing."""

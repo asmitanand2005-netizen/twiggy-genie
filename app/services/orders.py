@@ -64,7 +64,9 @@ async def cancel_order(user_id: int, order_id: str) -> OrderResult:
 async def _own_order(db: AsyncSession, user_id: int, order_id: str) -> Order:
     """Someone else's order gets the same answer as one that does not exist."""
     order = await db.scalar(
-        select(Order).where(Order.id == order_id, Order.user_id == user_id).with_for_update()
+        select(Order)
+        .where(Order.id == order_id.strip(), Order.user_id == user_id)
+        .with_for_update()
     )
     if order is None:
         raise Refusal("order_not_found", "You have no order with that id.")

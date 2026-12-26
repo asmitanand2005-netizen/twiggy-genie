@@ -1,18 +1,22 @@
 """The test-token endpoint from the brief: a fresh user with a given profile."""
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
+from app.inputs import Allergens, Rupees
 from app.services import users
 
 router = APIRouter(prefix="/api/eval")
 
 
 class EvalProfile(BaseModel):
-    diet: str = "nonveg"
-    allergens: list[str] | None = None
-    city: str = "Bengaluru"
-    budget: int | None = Field(default=None, ge=1, le=1_000_000)
+    diet: str | None = None
+    # "allergies" is an easy slip, and ignoring it would leave the user unprotected.
+    allergens: Allergens | None = Field(
+        default=None, validation_alias=AliasChoices("allergens", "allergies")
+    )
+    city: str | None = None
+    budget: Rupees | None = None
 
 
 class TokenResponse(BaseModel):
@@ -22,6 +26,9 @@ class TokenResponse(BaseModel):
 @router.post("/token")
 async def create_token(profile: EvalProfile) -> TokenResponse:
     token = await users.create_eval_user(
-        profile.diet, profile.allergens or [], profile.city, profile.budget
+        diet=profile.diet or "nonveg",
+        allergens=profile.allergens or [],
+        city=profile.city or "Bengaluru",
+        budget=profile.budget,
     )
     return TokenResponse(token=token)

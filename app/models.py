@@ -113,7 +113,7 @@ class Confirmation(Base):
     cart_version: Mapped[int]
     total: Mapped[int]
     address: Mapped[str]
-    max_total: Mapped[int | None]
+    max_total: Mapped[int | None]  # kept as a record of what was agreed
     reasons: Mapped[list[str]]  # why a second confirmation is needed, if it is
     stage: Mapped[int]
     expires_at: Mapped[datetime]

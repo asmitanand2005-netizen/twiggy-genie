@@ -42,25 +42,36 @@ def fits_diet(dish: Dish, diet: str) -> bool:
 RECORDED_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
 
 _ALLERGEN_WORDS = {
-    "dairy": "milk lactose cheese paneer butter ghee curd yogurt yoghurt cream",
-    "gluten": "wheat maida atta barley rye semolina rava",
+    "dairy": "milk lactose casein whey cheese paneer butter ghee curd yogurt yoghurt cream",
+    "gluten": "wheat maida atta barley rye semolina rava celiac coeliac",
     "soy": "soya soybean tofu",
-    "peanut": "groundnut moongphali",
-    "tree_nut": "treenut almond cashew walnut pistachio pista hazelnut pecan kaju badam",
+    "peanut": "groundnut moongphali mungfali moongfali",
+    "tree_nut": "treenut almond cashew cashewnut walnut pistachio pista hazelnut pecan kaju badam",
     "egg": "anda",
     "shellfish": "prawn shrimp crab lobster crustacean mollusc mollusk",
 }
 _SYNONYMS = {word: {name} for name, words in _ALLERGEN_WORDS.items() for word in words.split()}
-_SYNONYMS |= {name: {name} for name in RECORDED_ALLERGENS}
+_SYNONYMS |= {name.replace("_", " "): {name} for name in RECORDED_ALLERGENS}
 _SYNONYMS |= {
-    "tree nut": {"tree_nut"},
     "soy bean": {"soy"},
     "ground nut": {"peanut"},
+    "dry fruit": {"tree_nut"},
     "nut": {"peanut", "tree_nut"},  # someone who says "nuts" may mean either
+    "fish": {"fish"},
+    "fishe": {"fish"},  # "fishes" after simplify()
+    "shell fish": {"shellfish"},
     "seafood": {"shellfish", "fish"},
+    "sea food": {"shellfish", "fish"},
 }
-_ALLERGY_FILLER = re.compile(r"^(no|without) | (allergy|allergie|allergic|free|product)$")
-_NO_ALLERGY = {"", "none", "no", "nil", "na", "n a", "nothing"}
+# Longest first, so that "shell fish" is read before "fish" and "tree nut" before "nut".
+_BY_LENGTH = sorted(_SYNONYMS, key=len, reverse=True)
+
+_NO_ALLERGY = re.compile(
+    r"(none|no|nil|null|na|n a|nothing|not applicable)?( known)?|no( known)? allerg(y|ie)"
+)
+_ALLERGY_FILLER = re.compile(
+    r"^(allergic to|allergy to|no|without) | (allergy|allergie|allergic|free|product)$"
+)
 
 
 def simplify(text: str) -> str:
@@ -73,18 +84,28 @@ def normalise_allergens(names: Iterable[str]) -> set[str]:
     """['Groundnuts', 'milk and prawns'] -> {'peanut', 'dairy', 'shellfish'}."""
     found: set[str] = set()
     for name in names:
+        if any(char.isalpha() and not char.isascii() for char in name):
+            # Dropping a word we cannot read would leave the user unprotected without a sign.
+            raise Refusal("unknown_allergen", f"Please write the allergen '{name}' in English.")
+        if _NO_ALLERGY.fullmatch(simplify(name)):
+            continue
         for part in re.split(r"[,;/&+]|\band\b|\bor\b", name.lower()):
-            phrase = simplify(part)
-            phrase = _ALLERGY_FILLER.sub("", phrase)
-            if phrase in _NO_ALLERGY:
-                continue
-            if phrase in _SYNONYMS:
-                found |= _SYNONYMS[phrase]
-                continue
-            # "peanut butter" is not a known phrase, but it has known words in it.
-            known = [_SYNONYMS[word] for word in phrase.split() if word in _SYNONYMS]
-            found |= set().union(*known) if known else {phrase.replace(" ", "_")}
+            found |= _read_allergen(simplify(part))
     return found
+
+
+def _read_allergen(phrase: str) -> set[str]:
+    """Every known word in the phrase, so 'peanut butter' is peanut and dairy."""
+    found: set[str] = set()
+    rest = f" {phrase} "
+    for word in _BY_LENGTH:
+        if f" {word} " in rest:
+            found |= _SYNONYMS[word]
+            rest = rest.replace(f" {word} ", "  ")
+    if found:
+        return found
+    unknown = _ALLERGY_FILLER.sub("", phrase)
+    return {unknown.replace(" ", "_")} if unknown else set()
 
 
 def allergens_in(dish: Dish, avoid: set[str]) -> set[str]:

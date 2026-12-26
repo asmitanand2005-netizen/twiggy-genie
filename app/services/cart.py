@@ -116,12 +116,16 @@ async def save_limits(
     if not new and max_total is None:
         return
     async with transaction() as db:
-        cart = await db.get_one(Cart, user_id, with_for_update=True)
-        if max_total is not None:
-            cart.max_total = max_total
-        if not new <= set(cart.exclude_allergens):
-            cart.exclude_allergens = sorted(new | set(cart.exclude_allergens))
-            cart.version += 1
+        apply_limits(await db.get_one(Cart, user_id, with_for_update=True), new, max_total)
+
+
+def apply_limits(cart: Cart, new: set[str], max_total: int | None) -> None:
+    """Limits last until an order is placed. A cap changes only when a new one is given."""
+    if max_total is not None:
+        cart.max_total = max_total
+    if not new <= set(cart.exclude_allergens):
+        cart.exclude_allergens = sorted(new | set(cart.exclude_allergens))
+        cart.version += 1
 
 
 async def add_to_cart(
@@ -132,6 +136,7 @@ async def add_to_cart(
     replace_dish_id: str | None = None,
     exclude_allergens: list[str] | None = None,
     max_total: int | None = None,
+    restaurant_id: str | None = None,
 ) -> CartResult:
     """Add a dish, set its quantity (0 removes it), or swap it for another one."""
     dish_id = dish_id.strip().upper()
@@ -140,9 +145,11 @@ async def add_to_cart(
     async with transaction() as db:
         open_ = await open_cart(db, user_id)
         cart = open_.cart
+        # Again, in case another request placed an order, which clears limits, in between.
+        apply_limits(cart, rules.normalise_allergens(exclude_allergens or []), max_total)
         quantities = {dish.id: count for dish, count in open_.lines}
 
-        if replace_dish_id is not None:
+        if replace_dish_id:
             replaced = quantities.pop(replace_dish_id.strip().upper(), None)
             if replaced is None:
                 raise Refusal("not_in_cart", f"{replace_dish_id} is not in the cart to replace.")
@@ -150,13 +157,18 @@ async def add_to_cart(
         quantity = 1 if quantity is None else quantity
 
         if quantity == 0:
-            if mode != "set" or replace_dish_id is not None:
+            if mode != "set" or replace_dish_id:
                 raise Refusal("invalid_quantity", "To remove a dish use mode 'set', quantity 0.")
             if dish_id not in quantities:
                 raise Refusal("not_in_cart", f"{dish_id} is not in the cart.")
             del quantities[dish_id]
         else:
             dish = await _sellable_dish(db, dish_id, open_)
+            if restaurant_id and dish.restaurant_id != restaurant_id.strip().upper():
+                raise Refusal(
+                    "dish_not_found",
+                    f"{dish_id} is not sold by {restaurant_id} but by {dish.restaurant_id}.",
+                )
             if quantities and dish.restaurant_id != cart.restaurant_id:
                 raise Refusal(
                     "different_restaurant",
@@ -167,8 +179,6 @@ async def add_to_cart(
             if new_quantity > rules.MAX_QUANTITY:
                 raise Refusal("quantity_limit", f"At most {rules.MAX_QUANTITY} of one dish.")
             quantities[dish_id] = new_quantity
-            if cart.restaurant_id not in (None, dish.restaurant_id) and max_total is None:
-                cart.max_total = None  # a cap belongs to one restaurant's order
             cart.restaurant_id = dish.restaurant_id
 
         await db.execute(delete(CartItem).where(CartItem.user_id == user_id))

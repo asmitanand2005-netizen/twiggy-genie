@@ -112,7 +112,7 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
         # Ownership first: another user's id looks the same as one that never existed.
         confirmation = await db.scalar(
             select(Confirmation).where(
-                Confirmation.id == confirmation_id, Confirmation.user_id == user_id
+                Confirmation.id == confirmation_id.strip(), Confirmation.user_id == user_id
             )
         )
         if confirmation is None:
@@ -180,12 +180,17 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
 
 
 def _placed(order: Order) -> PlaceOrderResult:
+    status = status_of(order, datetime.now(UTC))
+    if status == "CANCELLED":
+        next_step = "This order was cancelled. To order again, fill the cart and preview it."
+    else:
+        next_step = "The order is placed. Use track_order with this order_id to follow it."
     return PlaceOrderResult(
         ok=True,
-        status=status_of(order, datetime.now(UTC)),
+        status=status,
         order_id=order.id,
         total=order.total,
         eta_minutes=order.prep_minutes + order.travel_minutes,
         reasons=[],
-        next_step="The order is placed. Use track_order with this order_id to follow it.",
+        next_step=next_step,
     )
