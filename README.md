@@ -78,7 +78,7 @@ uv run python -m evals.run http://127.0.0.1:8000 first-run --limit 25
 
 This sends the sample intents to Genie as new users and scores the orders, carts and tool log, not
 Genie's own words. Each finished intent is saved at once to `eval_results/`, so if the model's
-daily quota runs out, the same command carries on later.
+daily quota runs out, the same command carries on later. Results: [eval_results](eval_results/README.md).
 
 ## Deploy
 
