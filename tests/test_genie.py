@@ -494,7 +494,7 @@ def test_a_short_quota_wait_is_waited_out(fake_model_server, monkeypatch):
     assert answer.text == "Back again."
 
     hint = '{"details": [{"retryDelay": "17s"}]}'
-    assert genie_model._rest_seconds(httpx2.Response(429, text=hint)) == 18
+    assert genie_model._told_to_wait(httpx2.Response(429, text=hint)) == 18
 
 
 def test_true_statements_about_orders_are_kept():

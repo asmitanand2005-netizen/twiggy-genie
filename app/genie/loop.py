@@ -266,7 +266,7 @@ class Turn:
             text, {dish_id: dish["name"] for dish_id, dish in self.dishes.items()}
         )
         if self.preview:
-            text = replies.without_questions(text)
+            text = replies.without_questions(replies.without_bill(text))
             text = f"{text}\n\n{replies.preview_text(self.preview)}".strip()
         text = text or "Sorry, I could not find a good answer. Could you put it another way?"
         return {

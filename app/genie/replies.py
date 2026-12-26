@@ -155,6 +155,16 @@ def without_questions(text: str) -> str:
     return "".join(kept).strip()
 
 
+_BILL = re.compile(
+    r"^(?:\W*\d+ ?[×x] |\W*(?:Delivery|Delivering|Total|Shall I)\b).*$", re.MULTILINE
+)
+
+
+def without_bill(text: str) -> str:
+    """The model sometimes copies the bill from an earlier reply. Code writes the real one."""
+    return _BILL.sub("", text.partition("Your order from")[0]).strip()
+
+
 def preview_text(preview: dict[str, Any]) -> str:
     lines = [f"Your order from {preview['restaurant_name']}:"]
     lines += [f"- {i['quantity']} × {i['name']}, ₹{i['line_total']}" for i in preview["items"]]

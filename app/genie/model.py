@@ -18,7 +18,7 @@ from app.config import settings
 
 log = logging.getLogger("twiggy.genie")
 
-TIMEOUT = httpx2.Timeout(20, connect=10)
+TIMEOUT = httpx2.Timeout(12, connect=10)  # an answer normally takes 1 to 4 seconds
 RETRY_AFTER_SECONDS = 1.5
 # The free tier also limits requests per minute. Waiting a little beats "Genie is busy".
 LONGEST_WAIT_SECONDS = 35
@@ -27,6 +27,7 @@ OUT_FOR_THE_DAY_SECONDS = 600
 
 # When each failing model may be tried again. Shared by every chat on this server.
 _resting_until: dict[str, float] = {}
+_out_of_quota: set[str] = set()  # those that said when to come back. The rest only had a hiccup.
 
 
 class ModelUnavailable(Exception):
@@ -82,10 +83,11 @@ class Model:
                     continue
                 if answer := await self._ask(name, messages, tools):
                     return answer
-            wait = min(_rest_left(name) for name in settings.models)
+            next_up = min(settings.models, key=_rest_left)
+            wait = _rest_left(next_up)
             if not (may_wait and patient) or not 0 < wait <= LONGEST_WAIT_SECONDS:
                 break
-            await asyncio.sleep(wait)
+            await asyncio.sleep(wait if next_up in _out_of_quota else RETRY_AFTER_SECONDS)
         if wait > OUT_FOR_THE_DAY_SECONDS:
             raise ModelUnavailable(
                 "Genie has used up its free AI quota for today. You can still find dishes under "
@@ -107,7 +109,9 @@ class Model:
                 break  # out of quota, or a bad request: the same call will not work again
             if attempt == 1:
                 await asyncio.sleep(RETRY_AFTER_SECONDS)
-        _resting_until[name] = time.monotonic() + _rest_seconds(reply)
+        told = _told_to_wait(reply)
+        (_out_of_quota.add if told else _out_of_quota.discard)(name)
+        _resting_until[name] = time.monotonic() + (told or settings.model_rest_seconds)
         return None
 
     async def _send(
@@ -156,10 +160,10 @@ def _rest_left(name: str) -> float:
     return _resting_until.get(name, 0) - time.monotonic()
 
 
-def _rest_seconds(reply: httpx2.Response | None) -> float:
+def _told_to_wait(reply: httpx2.Response | None) -> float | None:
     """Gemini says when its quota returns: seconds for the minute limit, hours for the day."""
     told = reply is not None and re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', reply.text)
-    return float(told[1]) + 1 if told else settings.model_rest_seconds
+    return float(told[1]) + 1 if told else None
 
 
 def _text(content: Any) -> str:

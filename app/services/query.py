@@ -35,7 +35,11 @@ _JAIN = re.compile(r"\bjain\b")
 _WITHOUT = re.compile(
     r"\b(?:no|without|allergic to)\s+((?:tree\s+)?\w+)|\b((?:tree\s+)?\w+)[\s-]+free\b"
 )
-_COUNT = re.compile(r"\b\d+\s+(?=[a-z])")  # "10 paneer biryanis", but not "Spice House 7"
+# "10 paneer biryanis" and "get me 2 dosas", but not "Spice House 7 brownie".
+_COUNT = re.compile(
+    r"(?:^\s*|[,/&]\s*|\b(?:me|us|get|give|order|add|send|want|need|for|of|and|or|with)\s+)"
+    r"\d+\s+(?=[a-z])"
+)
 
 
 @dataclass

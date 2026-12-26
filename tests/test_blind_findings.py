@@ -16,7 +16,13 @@ from tests.test_genie import ORDER_DOSA, Chat, chat  # noqa: F401  (chat is a fi
 
 @pytest.mark.parametrize(
     "query",
-    ["Sweet Junction 91", "sweet junction", "R091", "Schezwan Fried Rice Sweet Junction 91"],
+    [
+        "Sweet Junction 91",
+        "sweet junction",
+        "R091",
+        "Schezwan Fried Rice Sweet Junction 91",
+        "Sweet Junction 91 Schezwan Fried Rice",
+    ],
 )
 def test_search_says_that_a_restaurant_is_closed(twiggy, query):
     found = twiggy.user(diet="veg").call("search_restaurants", query=query).data
@@ -219,3 +225,29 @@ def test_the_bill_is_shown_if_the_model_fails_after_the_preview(chat, model):  #
     reply = chat.send("a dosa please")
     assert "Total ₹363" in reply["text"]
     assert "Your order is placed" in chat.send("yes")["text"]
+
+
+def test_a_hiccup_of_the_only_model_left_is_retried_soon(fake_model_server, monkeypatch):
+    fake_model_server.reset()
+    fake_model_server.says(503, 503, "Here.")
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model"],
+        "model_rest_seconds": 30,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+    started = time.monotonic()
+    answer = asyncio.run(genie_model.Model().complete([{"role": "user", "content": "hello"}]))
+    assert answer.text == "Here."
+    assert time.monotonic() - started < 8
+
+
+def test_a_copied_bill_is_removed():
+    copied = (
+        "Now three portions.\n\nShall I place the order for:\n- 1 × Jeera Rice\n\n"
+        "Your order from Tadka Cafe 73:\n- 1 × Jeera Rice, ₹272\nTotal ₹292"
+    )
+    assert replies.without_bill(copied) == "Now three portions."
+    assert replies.without_bill("Two dosas. Total ₹704.") == "Two dosas. Total ₹704."
