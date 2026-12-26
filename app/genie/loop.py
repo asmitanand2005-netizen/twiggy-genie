@@ -15,12 +15,11 @@ from app.genie import gates, history, prompt, replies
 from app.genie import tools as mcp_tools
 from app.genie.model import Model, ModelUnavailable, ToolCall
 from app.genie.tools import Toolbox, ToolResult, open_toolbox
-from app.services import orders, query, users
+from app.services import orders, users
 
 log = logging.getLogger("twiggy.genie")
 
 MAX_TOOL_CALLS = 8
-SMALLEST_CAP = 50  # "max 2" is not a budget
 READS = {"search_restaurants", "get_menu", "view_cart", "track_order"}
 
 Event = dict[str, Any]
@@ -121,7 +120,6 @@ class Turn:
         self.cap = cart["max_total"]
         self.amounts |= replies.amounts_from(cart) | {profile.budget or 0}
         self.amounts |= {order.total for order in recent}
-        has_order = bool(recent)
 
         hidden = {"place_order"}
         asked_about_cancelling = self.past.pending == {"kind": "cancel"}
@@ -152,7 +150,8 @@ class Turn:
                     else:
                         yield event
 
-        text, has_order = answer.text, has_order or self.order is not None
+        # Only an order looked up in this turn may be called placed: an old one is no excuse.
+        text, has_order = replies.tidy(answer.text), self.order is not None
         if wrong := replies.problems(text, self.amounts, has_order):
             messages += [
                 {"role": "assistant", "content": text},
@@ -162,7 +161,7 @@ class Turn:
                     "Write the same reply again without that.",
                 },
             ]
-            text = (await self.model.complete(messages)).text
+            text = replies.tidy((await self.model.complete(messages)).text)
             text = replies.without_problems(text, self.amounts, has_order)
         yield self.say(text)
 
@@ -171,8 +170,7 @@ class Turn:
         limits: dict[str, Any] = {}
         if avoid := gates.allergens_in(self.message):
             limits["exclude_allergens"] = avoid
-        cap = query.read(self.message).max_price
-        if cap is not None and cap >= SMALLEST_CAP:
+        if cap := gates.cap_in(self.message):
             limits["max_total"] = cap
         if not limits:
             return
@@ -181,9 +179,12 @@ class Turn:
                 yield event
                 continue
             self.preview = None  # it was only for saving: the model has not replied yet
+            result = event["result"]
+            if result.data.get("code") in ("invalid_arguments", "internal_error"):
+                raise RuntimeError(f"limits were not saved: {result.data}")
             note = f"Already saved from this message, for the whole order: {json.dumps(limits)}."
-            if not event["result"].ok and event["result"].data["code"] != "cart_empty":
-                note += f" The cart now has a problem: {event['result'].data['message']}"
+            if not result.ok and result.data["code"] != "cart_empty":
+                note += f" The cart now has a problem: {result.data['message']}"
             yield {"type": "note", "text": note}
 
     async def _model_call(self, call: ToolCall, hidden: set[str]) -> AsyncIterator[Event]:
@@ -200,7 +201,10 @@ class Turn:
         elif call.name in READS and key in self.answered:
             problem = "You already have this answer above. Change the search, or reply now."
         elif self._raises_cap(call.arguments):
-            problem = "Only the user can raise their spending cap, and they have not."
+            problem = (
+                "Only the user can raise their spending cap, by giving a new figure. Ask for one, "
+                "or mention the 'Clear cart and limits' button next to the cart."
+            )
         if problem:
             entry = {
                 "call_id": uuid.uuid4().hex[:8],
@@ -227,9 +231,13 @@ class Turn:
 
     def _raises_cap(self, arguments: dict[str, Any]) -> bool:
         wanted = arguments.get("max_total")
-        if not isinstance(wanted, int | float) or self.cap is None or wanted <= self.cap:
+        if wanted is None or self.cap is None:
             return False
-        return round(wanted) not in gates.numbers_in(self.message)
+        try:
+            wanted = float(wanted)  # the server accepts "900" too
+        except (TypeError, ValueError):
+            return True
+        return wanted > self.cap and int(wanted) not in gates.numbers_in(self.message)
 
     # --- The reply ---
 
@@ -271,7 +279,7 @@ async def run(
             turn = Turn(past, tools, message)
             if confirm and confirm != waiting:
                 steps = turn.show_preview("That preview is out of date, so nothing was ordered.")
-            elif waiting and (confirm or gates.is_yes(message)):
+            elif waiting and (confirm or (gates.is_yes(message) and past.up_to_date)):
                 steps = turn.approve(waiting)
             elif review:
                 steps = turn.show_preview()

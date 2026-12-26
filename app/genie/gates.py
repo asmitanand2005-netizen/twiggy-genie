@@ -4,94 +4,158 @@ import re
 
 from app import rules
 from app.errors import Refusal
+from app.services import query
 
 # --- A clear yes ---
 
 _YES = set(
-    "yes yeah yep yup ok okay sure confirm confirmed approve approved proceed haan ji".split()
+    "yes yeah yep yup yess yea ok okay sure confirm confirmed approve approved proceed haan han ji "
+    "theek thik".split()
 )
 _AROUND_YES = set(
-    "please go ahead do it that this place the my order now and with looks good".split()
+    "please go ahead do it that this place the my order now and with looks sounds good hai kar "
+    "karo kardo".split()
 )
-_YES_PHRASES = ("go ahead", "place it", "place the order", "place my order", "order it", "do it")
+_YES_PHRASES = re.compile(
+    r"\bgo ahead\b|\b(?:place|order) (?:it|this|that|now|the order|my order)\b|\bdo it\b"
+    r"|\b(?:looks|sounds) good\b"
+)
+_NICE_ENDING = re.compile(r"^(yes|yeah|yep|haan)\b(.*?) (?:thanks|thank you)$")
 
 
 def is_yes(text: str) -> bool:
-    """True only if the whole message is a yes. 'Yes, but no dairy' and 'yes?' are not."""
-    if "?" in text:
+    """True only if the whole message is a yes.
+
+    'Yes, but no dairy', 'yes?' and 'yes, 2 please' are not: each asks for something else.
+    """
+    text = re.sub(r"[👍🙏😊🙂]\ufe0f?[\U0001f3fb-\U0001f3ff]?", " ", text.lower())
+    if re.search(r"[^a-z\s.,!'\u2019-]", text):  # digits, '?', other scripts, other emoji
         return False
-    words = re.sub(r"[^a-z]+", " ", text.lower()).split()
-    if not words or not set(words) <= _YES | _AROUND_YES:
+    words = " ".join(re.findall(r"[a-z]+", text))
+    words = _NICE_ENDING.sub(r"\1\2", words)
+    if not words or not set(words.split()) <= _YES | _AROUND_YES:
         return False
-    return bool(set(words) & _YES) or any(p in " ".join(words) for p in _YES_PHRASES)
+    return bool(set(words.split()) & _YES or _YES_PHRASES.search(words))
 
 
 # --- Cancelling ---
 
-_CANCEL = re.compile(r"\bcancel\b|\bcall (?:it |the order )?off\b", re.IGNORECASE)
-_KEEP = re.compile(r"\b(?:don'?t|do not|never|not|without)\b[^.!?]*\bcancel", re.IGNORECASE)
+_CANCEL = re.compile(r"\bcancel\b|\bcall (?:it |the order )?off\b")
+_KEEP = re.compile(
+    r"\b(?:don'?t|do not|never|not|without)(?: (?:please|want|to|wanna|ever|you))* cancel"
+    r"|\bcancel (?:mat|nahi|nahin|na)\b"
+)
 
 
 def asks_to_cancel(text: str) -> bool:
+    text = text.lower().replace("\u2019", "'")
     return bool(_CANCEL.search(text)) and not _KEEP.search(text)
 
 
 # --- Allergies mentioned in the chat ---
+#
+# Missing an allergy is dangerous. Inventing one ("dosa") blocks food the user asked for. So a
+# known allergen counts wherever the sentence is about avoiding food, and an unknown word
+# ("kiwi") only right after "allergic to".
 
-_ALLERGIC_TO = re.compile(r"\b(?:allerg(?:ic|y|ies)|intoleran(?:t|ce)) (?:to|of) ([^.!?;:\n]+)")
-_X_ALLERGY = re.compile(
-    r"\b((?:tree |shell )?[a-z]+)[ -](?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\b"
-)
-_WITHOUT = re.compile(r"\b(?:no|without|avoid|skip) ([^.!?;:\n]+)|\b((?:tree )?[a-z]+)[ -]free\b")
-_NOT_ALLERGIC = re.compile(
-    r"\b(?:not|never|isn'?t|aren'?t|no longer|n't) (?:\w+ )?(?:allerg|intoleran)\w*[^.!?;,\n]*"
-)
-_LIST = re.compile(r",|/|&|\band\b|\bor\b|\bnor\b")
-_LIST_ENDS = re.compile(
-    r"\b(?:but|so|please|today|tonight|this|that|can|could|what|which|for|i|im|we|my|he|she|"
-    r"under|below|in|with|is|are|too|also|though|because|find|show|get|give|"
-    r"order|add|keep|make|need|want|only|just|it|thanks?|ok|yes|now|nothing|something)\b"
-)
-_KNOWN = rules.RECORDED_ALLERGENS | {"fish", "sesame"}
-# After a plain "no ..." only these count, or "no problem" would become an allergy and
-# "no paneer" would rule out all dairy.
+_KNOWN = rules.RECORDED_ALLERGENS | {"fish", "sesame", "mustard"}
+# After a plain "no ..." only these count, or "no paneer" would rule out all dairy.
 _AFTER_NO = {
     "dairy", "milk", "lactose", "gluten", "wheat", "soy", "soya", "peanut", "groundnut", "nut",
     "tree nut", "egg", "shellfish", "shell fish", "prawn", "shrimp", "fish", "seafood", "sesame",
+    "mustard",
 }  # fmt: skip
+_NOT_ALLERGENS = set(
+    "anything everything something nothing those these them that this it some all any work you "
+    "food dish dosa biryani rice curry noodle soup dal roti naan idli vada thali chicken veg spice "
+    "spicy jain".split()
+)
+
+_END = r"(?=[.!?;\n]|\bbut\b|$)"
+_NOT_ALLERGIC = re.compile(
+    r"(?:\b(?:not|never|no longer)|n't) (?:\w+ )?(?:allerg|intoleran)(?:(?!\bbut\b)[^.!?;,\n])*"
+)
+_ALLERGIC_TO = re.compile(
+    r"\b(?:allerg(?:ic|y|ies)|intoleran(?:t|ce)) (?:to|of) (.+?)" + _END
+    + r"|\ballerg(?:y|ies)\s*[:=-]\s*(.+?)" + _END
+)  # fmt: skip
+_BEFORE_ALLERGY = re.compile(
+    r"([^.!?;:\n]+?)[ -](?:se )?(?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\b"
+)
+_WITHOUT = re.compile(
+    r"\b(?:no|without|avoid|skip|nor|(?:can'?t|cannot|can not|don'?t|do not) (?:eat|have|take)) "
+    r"((?:(?!\b(?:no|without|avoid|skip|nor|but)\b)[^.!?;:\n])+)"
+)
+_FREE = re.compile(r"\b((?:tree |shell )?[a-z]+)[ -]free\b")
+_LIST = re.compile(r"(,\s*and\b|,\s*or\b|,|/|&|\band\b|\bor\b)")
+_LIST_ENDS = re.compile(
+    r"\b(?:but|so|please|today|tonight|this|that|can|could|what|which|for|i|im|we|my|he|she|"
+    r"under|below|in|is|are|too|also|though|because|find|show|get|give|order|add|keep|make|need|"
+    r"want|only|just|it|thanks?|ok|yes|now)\b"
+)
 
 
 def allergens_in(text: str) -> list[str]:
     """Allergens the user asks to avoid: 'allergic to peanuts and sesame', 'no milk today'."""
-    text = _NOT_ALLERGIC.sub(" ", text.lower().replace("\u2019", "'"))
+    text = text.lower().replace("\u2019", "'")
+    text = _NOT_ALLERGIC.sub(" ", text)
     found: set[str] = set()
+
     for match in _ALLERGIC_TO.finditer(text):
-        for part in _items(match[1]):
-            read = _read(part)
-            # An allergen we do not know ("kiwi") counts, but a longer phrase is just a sentence.
-            if len(part.split()) == 1 or read & _KNOWN:
-                found |= read
-    for match in _X_ALLERGY.finditer(text):
-        found |= _read(match[1]) & _KNOWN
+        for n, (joint, item) in enumerate(_items(match[1] or match[2])):
+            word = item.split()[0] if len(item.split()) == 1 else None
+            if n == 0 and _read(item) & _KNOWN:
+                found |= _read(item) & _KNOWN  # "anything with peanuts"
+            elif _is_allergen(item):
+                found |= _read(item)
+            elif word and joint != "," and rules.simplify(word) not in _NOT_ALLERGENS:
+                found |= _read(word)
+            elif n > 0:
+                break  # the list has ended: "allergic to peanuts, dosa please"
+
+    for match in _BEFORE_ALLERGY.finditer(text):  # "peanut, soy and dairy allergies"
+        for part in reversed(_LIST.split(match[1])[::2]):
+            words = part.split()
+            named = next((w for w in (words[-2:], words[-1:]) if _is_allergen(" ".join(w))), None)
+            if not named:
+                break
+            found |= _read(" ".join(named))
+
     for match in _WITHOUT.finditer(text):
-        for part in _items(match[1] or match[2]):
-            if rules.simplify(part) not in _AFTER_NO:
-                break  # the list of allergens has ended
-            found |= _read(part)
+        is_list = re.search(r"\b(?:and|or)\b", match[1])
+        for _, item in _items(match[1]):
+            if rules.simplify(item) in _AFTER_NO:
+                found |= _read(item)
+            elif not is_list:
+                break  # "no onion, egg curry": the egg is wanted
+
+    for match in _FREE.finditer(text):
+        if rules.simplify(match[1]) in _AFTER_NO:
+            found |= _read(match[1])
     if re.search(r"\bco?eliac\b", text):
         found.add("gluten")
     return sorted(found)
 
 
-def _items(phrase: str) -> list[str]:
-    parts = []
-    for part in _LIST.split(phrase):
+def _items(phrase: str) -> list[tuple[str, str]]:
+    """'a, b and c' -> [('', 'a'), (',', 'b'), ('and', 'c')]. Stops where the list stops."""
+    pieces = ["", *_LIST.split(phrase)]
+    items = []
+    for joint, part in zip(pieces[::2], pieces[1::2], strict=True):
         kept = _LIST_ENDS.split(part, maxsplit=1)[0].strip()
-        if kept:
-            parts.append(re.sub(r"^(?:any|all|the|no) ", "", kept))
+        if item := re.sub(r"^(?:any|all|the) ", "", kept):
+            items.append((joint.strip(), item))
         if kept != part.strip():
             break
-    return parts
+    return items
+
+
+def _is_allergen(phrase: str) -> bool:
+    """The whole phrase names allergens: 'tree nuts' does, 'egg curry' does not."""
+    names = _read(phrase)
+    known_words = {word for word in rules.simplify(phrase).split() if _read(word) & _KNOWN}
+    whole = known_words == set(rules.simplify(phrase).split())
+    return bool(names) and names <= _KNOWN and (whole or rules.simplify(phrase) in _AFTER_NO)
 
 
 def _read(phrase: str) -> set[str]:
@@ -103,9 +167,23 @@ def _read(phrase: str) -> set[str]:
 
 # --- Spending caps ---
 
+SMALLEST_CAP, LARGEST_CAP = 50, 1_000_000
+_PER_ITEM = re.compile(r"\s*(?:rs\.?|rupees?|₹|/-)?\s*(?:each|per\b|apiece|a piece|a plate)")
+_LIFTED = re.compile(r"\b(?:doesn'?t|does not|don'?t|do not|needn'?t|not|forget|ignore)\b[^,.;]*$")
+
+
+def cap_in(text: str) -> int | None:
+    """The most the user will pay for the whole order, if the message says so."""
+    text = text.lower().replace("\u2019", "'")
+    match = query.PRICE_LIMIT.search(text)
+    if not match or _PER_ITEM.match(text, match.end()) or _LIFTED.search(text[: match.start()]):
+        return None
+    cap = query.whole_number(match[1])
+    return cap if SMALLEST_CAP <= cap <= LARGEST_CAP else None
+
 
 def numbers_in(text: str) -> set[int]:
     """Whole numbers the user wrote: '1,200' -> 1200, '1.5k' -> 1500."""
-    found = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text) if n.strip(",")}
+    found = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text)}
     found |= {round(float(n) * 1000) for n in re.findall(r"(\d+(?:\.\d+)?)\s*k\b", text.lower())}
     return found

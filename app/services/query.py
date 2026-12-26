@@ -20,7 +20,13 @@ _FILLER = set(
 )
 
 _MINUTES = re.compile(r"\b(?:in|under|within|below)\s+(\d+)\s*min\w*")
-_PRICE = re.compile(r"\b(?:under|below|within|upto|up to|less than|max)\s*(?:₹|rs\.?|inr)?\s*(\d+)")
+# "under 1,200" and "under 1.5k", but not "under 300 calories" or "within 60 to 90 minutes".
+PRICE_LIMIT = re.compile(
+    r"\b(?:under|below|within|upto|up to|less than|max(?:imum)?)\s*(?:₹|rs\.?|inr)?\s*"
+    r"((?>\d+(?:,\d+)*(?:\.\d+)?(?:\s*k\b)?))"
+    r"(?!\s*(?:(?:k?cal|g|gms?|gram|kg|m|km|met(?:er|re)|kilomet|min|hour|hr|sec|star)s?\w*\b"
+    r"|(?:to|-)\s*\d))"
+)
 _NOT_SPICY = re.compile(r"\b(?:non|not|less|no)[\s-]+(?:too |very |so )?spicy\b|\bmild\b")
 _SPICY = re.compile(r"\b(?:spicy|hot)\b")
 _NON_VEG = re.compile(r"\bnon[\s-]*veg(?:etarian)?\b")
@@ -44,6 +50,12 @@ class Query:
     exclude_allergens: list[str] = field(default_factory=list)
 
 
+def whole_number(text: str) -> int:
+    """'1,200' -> 1200 and '1.5k' -> 1500."""
+    number = float(text.replace(",", "").rstrip("k "))
+    return int(number * 1000) if text.endswith("k") else int(number)
+
+
 def content_words(text: str) -> list[str]:
     return [word for word in rules.simplify(text).split() if word not in _FILLER]
 
@@ -62,8 +74,8 @@ def read(text: str) -> Query:
 
     if match := take(_MINUTES):
         query.max_eta_minutes = int(match[1])
-    if match := take(_PRICE):
-        query.max_price = int(match[1])
+    if match := take(PRICE_LIMIT):
+        query.max_price = whole_number(match[1])
     # The negative form comes first, or "not spicy" would be read as "spicy".
     if take(_NOT_SPICY):
         query.max_spice = MILD

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { call, setToken } from "./api";
-import ProfileFields, { EMPTY_PROFILE } from "./ProfileFields";
+import ProfileFields, { EMPTY_PROFILE, toBody } from "./ProfileFields";
 
 export default function Welcome({ onLogIn }: { onLogIn: () => void }) {
   const [isNew, setIsNew] = useState(true);
@@ -15,7 +15,7 @@ export default function Welcome({ onLogIn }: { onLogIn: () => void }) {
     setBusy(true);
     setProblem("");
     try {
-      const body = isNew ? { email, password, ...profile } : { email, password };
+      const body = isNew ? { email, password, ...toBody(profile) } : { email, password };
       const path = isNew ? "/auth/signup" : "/auth/login";
       setToken((await call<{ token: string }>(path, "POST", body)).token);
       onLogIn();

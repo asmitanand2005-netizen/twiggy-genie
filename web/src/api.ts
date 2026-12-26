@@ -142,7 +142,13 @@ export async function call<T>(path: string, method = "GET", body?: unknown): Pro
 
 /** One chat turn. Calls onEvent as each server-sent event arrives. */
 export async function chat(
-  body: { conversation_id: string | null; message?: string; confirm?: string; review?: boolean },
+  body: {
+    conversation_id: string | null;
+    seen: number; // how many messages are on screen
+    message?: string;
+    confirm?: string;
+    review?: boolean;
+  },
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const reply = await send("/chat", "POST", body);

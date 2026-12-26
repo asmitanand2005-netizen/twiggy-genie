@@ -3,7 +3,7 @@
 import math
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Field
 
 
 def _whole(value: Any) -> Any:
@@ -16,5 +16,7 @@ def _listed(value: Any) -> Any:
     return [value] if isinstance(value, str) else value
 
 
+# Postgres cannot store the NUL character, so drop it.
+Text = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
 Rupees = Annotated[int, BeforeValidator(_whole), Field(ge=1, le=1_000_000)]
 Allergens = Annotated[list[str], BeforeValidator(_listed)]

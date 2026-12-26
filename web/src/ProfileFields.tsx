@@ -1,10 +1,26 @@
 import type { Profile } from "./api";
 
-export type ProfileInput = Omit<Profile, "email">;
+// Allergens typed by hand are kept apart from the ticked ones until they are sent.
+export type ProfileInput = Omit<Profile, "email"> & { other: string };
+
+export const toForm = ({ email: _, ...profile }: Profile): ProfileInput => ({
+  ...profile,
+  allergens: profile.allergens.filter((a) => a in ALLERGENS),
+  other: profile.allergens
+    .filter((a) => !(a in ALLERGENS))
+    .join(", ")
+    .replaceAll("_", " "),
+});
+
+export const toBody = ({ other, ...profile }: ProfileInput) => ({
+  ...profile,
+  allergens: other.trim() ? [...profile.allergens, other] : profile.allergens,
+});
 
 export const EMPTY_PROFILE: ProfileInput = {
   diet: "nonveg",
   allergens: [],
+  other: "",
   budget: null,
   city: "Bengaluru",
   address: "",
@@ -29,8 +45,6 @@ export default function ProfileFields(props: {
 }) {
   const { value, onChange } = props;
   const set = (change: Partial<ProfileInput>) => onChange({ ...value, ...change });
-  const others = value.allergens.filter((a) => !(a in ALLERGENS));
-  const known = value.allergens.filter((a) => a in ALLERGENS);
 
   return (
     <>
@@ -74,10 +88,8 @@ export default function ProfileFields(props: {
           Anything else
           <input
             placeholder="For example sesame, fish"
-            defaultValue={others.join(", ").replaceAll("_", " ")}
-            onChange={(e) =>
-              set({ allergens: [...known, ...(e.target.value.trim() ? [e.target.value] : [])] })
-            }
+            value={value.other}
+            onChange={(e) => set({ other: e.target.value })}
           />
         </label>
       </fieldset>

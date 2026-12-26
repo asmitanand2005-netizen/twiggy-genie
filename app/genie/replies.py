@@ -8,11 +8,22 @@ _AMOUNT = re.compile(
     r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]*)|\b(\d[\d,]*)\s*(?:₹|rs\b|rupees?\b|inr\b|/-)", re.IGNORECASE
 )
 _CLAIMS_ORDER = re.compile(
-    r"\border (?:is|has been|was|got) (?:now )?(?:placed|confirmed)\b"
-    r"|\b(?:i(?:'ve| have)? |successfully )placed (?:your|the|an) order\b"
-    r"|\border placed\b",
+    r"\border(?:'s| is| has been| was| got)?(?: now| been| successfully| already)*"
+    r" (?:placed|confirmed|on (?:its|the) way)\b"
+    r"|\bplaced (?:your|the|an) order\b",
     re.IGNORECASE,
 )
+_NOT_A_CLAIM = re.compile(
+    r"\b(?:no|not|nothing|never|once|when|until|before|after|if|can|to|will|shall)\b|n't|\?",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"(?<=[.!?])(?=\s)|(?<=\n)")
+
+
+def tidy(text: str) -> str:
+    """Plain text with one way to write rupees, so that the checks below see every amount."""
+    text = text.replace("**", "")
+    return re.sub(r"\b(?:Rs\.?|INR)\s*(?=\d)", "₹", text, flags=re.IGNORECASE)
 
 
 def take_dish_ids(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
@@ -53,7 +64,8 @@ def problems(text: str, known_amounts: set[int], has_order: bool) -> list[str]:
     if invented := sorted(amounts_in(text) - known_amounts):
         listed = ", ".join(f"₹{amount}" for amount in invented)
         found.append(f"{listed} did not come from any tool result.")
-    if not has_order and _CLAIMS_ORDER.search(text):
+    claims = [s for s in _SENTENCE.split(text) if _CLAIMS_ORDER.search(s)]
+    if not has_order and any(not _NOT_A_CLAIM.search(claim) for claim in claims):
         found.append("It says an order was placed, but no order exists.")
     return found
 
@@ -62,7 +74,7 @@ def without_problems(text: str, known_amounts: set[int], has_order: bool) -> str
     """The last resort: drop each sentence that is still untrue."""
     kept = [
         sentence
-        for sentence in re.split(r"(?<=[.!?])(?=\s)|(?<=\n)", text)
+        for sentence in _SENTENCE.split(text)
         if not problems(sentence, known_amounts, has_order)
     ]
     return "".join(kept).strip()
@@ -70,7 +82,7 @@ def without_problems(text: str, known_amounts: set[int], has_order: bool) -> str
 
 def without_questions(text: str) -> str:
     """Before a preview, so that the only question a 'yes' can answer is ours."""
-    kept = [s for s in re.split(r"(?<=[.!?])(?=\s)|(?<=\n)", text) if not s.strip().endswith("?")]
+    kept = [s for s in _SENTENCE.split(text) if not s.strip().endswith("?")]
     return "".join(kept).strip()
 
 

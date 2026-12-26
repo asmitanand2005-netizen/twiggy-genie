@@ -4,7 +4,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import transaction
 from app.errors import Refusal
@@ -23,10 +23,15 @@ class Past:
     # {"kind": "cancel"} if it asked about cancelling, otherwise None.
     pending: dict[str, Any] | None
     messages: list[ChatMessage]  # oldest first, without the new one
+    # False if the user typed this in a tab that does not show Genie's latest message.
+    up_to_date: bool
 
 
-async def start_turn(user_id: int, conversation_id: str | None, text: str) -> Past:
-    """Save the user's message and take the pending question.
+async def start_turn(
+    user_id: int, conversation_id: str | None, text: str, seen: int | None = None
+) -> Past:
+    """Save the user's message and take the pending question. `seen` is how many messages the
+    user's screen shows.
 
     Taking it clears it, in the same transaction and with the row locked. So a yes answers only
     Genie's latest message, and two quick yeses cannot both use it.
@@ -44,7 +49,16 @@ async def start_turn(user_id: int, conversation_id: str | None, text: str) -> Pa
             .order_by(ChatMessage.id.desc())
             .limit(REMEMBERED_MESSAGES)
         )
-        past = Past(conversation.id, user_id, conversation.pending, newest.all()[::-1])
+        count = await db.scalar(
+            select(func.count()).where(ChatMessage.conversation_id == conversation.id)
+        )
+        past = Past(
+            conversation_id=conversation.id,
+            user_id=user_id,
+            pending=conversation.pending,
+            messages=newest.all()[::-1],
+            up_to_date=seen is None or seen == count,
+        )
         conversation.pending = None
         db.add(ChatMessage(conversation_id=conversation.id, role="user", text=text, data={}))
         return past

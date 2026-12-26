@@ -47,6 +47,19 @@ export default function Chat(props: {
     end.current?.scrollIntoView({ block: "end" });
   }, [messages, steps, problem]);
 
+  /** After a dropped connection: the server finishes the turn, so fetch what it said. */
+  const recover = async () => {
+    const id = localStorage.getItem(SAVED);
+    if (!id) return false;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await new Promise((done) => setTimeout(done, 2500));
+      const saved = await call<Message[]>(`/chat/${id}`).catch(() => null);
+      if (saved) setMessages(saved);
+      if (saved?.at(-1)?.role === "assistant") return saved.length > messages.length;
+    }
+    return false;
+  };
+
   const turn = async (said: string, request: { message?: string; confirm?: string; review?: boolean }) => {
     if (busy) return;
     setBusy(true);
@@ -54,7 +67,8 @@ export default function Chat(props: {
     setMessages((all) => [...all, { role: "user", text: said, ...NOTHING }]);
     let running: Step[] = [];
     try {
-      await chat({ conversation_id: localStorage.getItem(SAVED), ...request }, (event) => {
+      const place = { conversation_id: localStorage.getItem(SAVED), seen: messages.length };
+      await chat({ ...place, ...request }, (event) => {
         if (event.type === "conversation") localStorage.setItem(SAVED, event.conversation_id);
         if (event.type === "tool_start") running = [...running, event];
         // Rows are matched by call id, so results can finish in any order.
@@ -68,7 +82,7 @@ export default function Chat(props: {
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) localStorage.removeItem(SAVED);
-      setProblem((error as Error).message);
+      if (!(await recover())) setProblem((error as Error).message);
     }
     setSteps([]);
     setBusy(false);
@@ -76,9 +90,10 @@ export default function Chat(props: {
     props.onCartChange().catch(() => {});
   };
 
-  const lastRequest = useRef(0);
+  // Starts at the current count, or a new visitor would get the last one's request.
+  const lastRequest = useRef(props.reviewRequest);
   useEffect(() => {
-    if (props.reviewRequest === lastRequest.current) return;
+    if (busy || props.reviewRequest === lastRequest.current) return;
     lastRequest.current = props.reviewRequest;
     turn("Review my order.", { review: true });
   });

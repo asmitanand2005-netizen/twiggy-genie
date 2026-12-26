@@ -96,7 +96,9 @@ class Model:
         try:
             data = reply.json()
             message = data["choices"][0]["message"]
-        except (ValueError, LookupError, TypeError):
+            calls = [_tool_call(call) for call in message.get("tool_calls") or []]
+            text = _text(message.get("content"))
+        except (ValueError, LookupError, TypeError, AttributeError):
             log.warning("model=%s sent an unreadable answer", name)
             return None
         usage = data.get("usage") or {}
@@ -106,11 +108,16 @@ class Model:
         # total - prompt, because thinking tokens are billed but not always listed.
         total = (usage.get("total_tokens") or 0) - (usage.get("prompt_tokens") or 0)
         self.usage.completion_tokens += max(total, usage.get("completion_tokens") or 0)
-        calls = [_tool_call(call) for call in message.get("tool_calls") or []]
-        text = message.get("content") or ""
         if not calls and not text.strip():
             return None  # an empty answer is worth one retry
         return Answer(text=text, tool_calls=calls, raw={"role": "assistant", **message})
+
+
+def _text(content: Any) -> str:
+    """Some providers send a list of parts instead of one string."""
+    if isinstance(content, list):
+        return "".join(part.get("text") or "" for part in content)
+    return content or ""
 
 
 def _tool_call(call: dict[str, Any]) -> ToolCall:

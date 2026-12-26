@@ -1,13 +1,13 @@
 import { type FormEvent, useState } from "react";
 import { call, getToken, type Profile } from "./api";
-import ProfileFields from "./ProfileFields";
+import ProfileFields, { toBody, toForm } from "./ProfileFields";
 
 export default function Account(props: {
   profile: Profile;
   onSave: (profile: Profile) => void;
   onLogOut: () => void;
 }) {
-  const [value, setValue] = useState(props.profile);
+  const [value, setValue] = useState(() => toForm(props.profile));
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState("");
@@ -17,7 +17,9 @@ export default function Account(props: {
     setNote("");
     setProblem("");
     try {
-      props.onSave(await call<Profile>("/me", "PUT", value));
+      const saved = await call<Profile>("/me", "PUT", toBody(value));
+      setValue(toForm(saved));
+      props.onSave(saved);
       setNote("Saved. Genie uses this from now on.");
     } catch (error) {
       setProblem((error as Error).message);
@@ -34,7 +36,7 @@ export default function Account(props: {
       <h1>Account</h1>
       <p className="quiet">{props.profile.email}</p>
       <form onSubmit={save} className="stack">
-        <ProfileFields value={value} onChange={(change) => setValue({ ...value, ...change })} />
+        <ProfileFields value={value} onChange={setValue} />
         {note && <p role="status">{note}</p>}
         {problem && (
           <p role="alert" className="problem">

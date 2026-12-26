@@ -1,6 +1,7 @@
 """Genie's rules, with a scripted model that often misbehaves on purpose."""
 
 import json
+import time
 
 import httpx
 import pytest
@@ -322,12 +323,110 @@ def test_both_models_down(chat, model):
     assert "Total ₹363" in chat.send("a dosa")["text"], "the preview is still shown"
 
 
+@pytest.mark.local
+def test_oddly_shaped_answers(chat, model):
+    broken = {"content": None, "tool_calls": [{"id": "x"}]}
+    model.says(broken, {"content": [{"type": "text", "text": "Hello there."}]})
+    assert chat.send("hello")["text"] == "Hello there."
+
+
+# --- Found by the independent review ---
+
+
+@pytest.mark.local
+def test_a_dropped_connection_keeps_the_receipt(chat, model):
+    chat.user.add("D0001")
+    chat.send(review=True)
+    body = {"conversation_id": chat.id, "message": "yes"}
+    with httpx.stream("POST", chat.url, json=body, headers=chat.headers, timeout=60) as reply:
+        next(reply.iter_lines())  # then hang up
+    for _ in range(50):
+        saved = httpx.get(f"{chat.url}/{chat.id}", headers=chat.headers, timeout=60).json()
+        if saved[-1]["role"] == "assistant":
+            break
+        time.sleep(0.1)
+    assert "order is placed" in saved[-1]["text"]
+    assert len(chat.orders()) == 1
+
+
+@pytest.mark.local
+def test_a_yes_typed_in_an_old_tab(chat, model):
+    model.says("Would you like something mild?")
+    chat.send("something nice")
+    chat.user.add("D0001")
+    chat.send(review=True)  # in another tab; the first still shows two messages
+    model.says("Mild it is.")
+    chat.send("ok", seen=2)
+    assert chat.orders() == []
+
+
+@pytest.mark.local
+def test_an_old_order_does_not_excuse_a_false_claim(chat, model):
+    chat.user.add("D0001")
+    chat.send(review=True)
+    chat.send("yes")
+    claim = "Your order has been successfully placed! Total ₹363. Enjoy."
+    model.says(*ORDER_DOSA, claim, claim)
+    reply = chat.send("another dosa")
+    assert "successfully placed" not in reply["text"]
+    assert "Shall I place this order?" in reply["text"]
+    assert len(chat.orders()) == 1
+
+
+@pytest.mark.local
+@pytest.mark.parametrize("price", ["Rs. 99", "rs 99", "₹**99**", "INR 99", "99 rupees"])
+def test_every_way_to_write_an_invented_price(chat, model, price):
+    model.says(f"Masala Dosa is {price}. It is lovely.")
+    assert chat.send("how much is a dosa")["text"] == "It is lovely."
+
+
+@pytest.mark.local
+def test_the_cap_cannot_be_raised_with_text(chat, model):
+    model.says(call("add_to_cart", dish_id="D0001", max_total="900"), "Too costly.")
+    chat.send("a dosa under 350")
+    assert chat.user.call("view_cart").data["max_total"] == 350
+
+
+@pytest.mark.local
+def test_a_price_per_dish_is_not_a_cap(chat, model):
+    model.says(call("add_to_cart", dish_id="D0001", quantity=2), call("preview_order"), "Two.")
+    assert "Total ₹706" in chat.send("two dosas under 350 each")["text"]
+
+
+@pytest.mark.local
+def test_nul_characters(chat, model):
+    model.says("Hello.")
+    assert chat.send("hi\0 there")["text"] == "Hello."
+
+
+def test_true_statements_about_orders_are_kept():
+    for text in ("No order has been placed yet.", "Once the order is placed, you can track it."):
+        assert replies.problems(text, set(), has_order=False) == []
+    assert replies.problems("Order confirmed.", set(), has_order=False)
+    assert replies.problems("Your order is on its way.", set(), has_order=False)
+
+
 # --- The gates on their own ---
 
 
 @pytest.mark.parametrize(
     "text",
-    ["yes", "Yes!", "ok", "Yes please", "go ahead", "haan ji", "sure, place the order", "confirm"],
+    [
+        "yes",
+        "Yes!",
+        "ok",
+        "Yes please",
+        "go ahead",
+        "haan ji",
+        "sure, place the order",
+        "confirm",
+        "yes thanks",
+        "theek hai",
+        "haan kar do",
+        "sounds good",
+        "order now",
+        "ok 👍",
+    ],
 )
 def test_yes(text):
     assert gates.is_yes(text)
@@ -335,7 +434,24 @@ def test_yes(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["yes?", "yes but no dairy", "no", "ok wait", "not yet", "please", "the order", "yes, two", ""],
+    [
+        "yes?",
+        "yes but no dairy",
+        "no",
+        "ok wait",
+        "not yet",
+        "please",
+        "the order",
+        "yes, two",
+        "",
+        "yes, 2 please",
+        "ok 3",
+        "Yes नहीं",
+        "ok 👎",
+        "ok thanks",
+        "order",
+        "good",
+    ],
 )
 def test_not_a_yes(text):
     assert not gates.is_yes(text)
@@ -356,6 +472,23 @@ def test_not_a_yes(text):
         ("allergic to kiwi, thanks", ["kiwi"]),
         ("allergic to peanuts, keep it cheap", ["peanut"]),
         ("I'm not allergic to peanuts", []),
+        ("I'm allergic to peanuts, dosa please", ["peanut"]),
+        ("I'm allergic to peanuts, egg curry please", ["peanut"]),
+        ("allergic to anything with peanuts", ["peanut"]),
+        ("allergic to those", []),
+        ("allergic to kiwi and papaya", ["kiwi", "papaya"]),
+        ("no onion, no peanuts please", ["peanut"]),
+        ("without onion, garlic or peanuts", ["peanut"]),
+        ("no onions or eggs", ["egg"]),
+        ("no egg no fish", ["egg", "fish"]),
+        ("no onion, egg curry please", []),
+        ("I am not allergic to milk but I am allergic to peanuts", ["peanut"]),
+        ("Allergies: peanut, dairy", ["dairy", "peanut"]),
+        ("I can't eat peanuts", ["peanut"]),
+        ("mujhe peanut se allergy hai", ["peanut"]),
+        ("I have peanut, soy and dairy allergies", ["dairy", "peanut", "soy"]),
+        ("tree nut allergy", ["tree_nut"]),
+        ("no allergies, one egg curry", []),
         ("no problem", []),
         ("no thanks, no paneer today", []),
         ("chilli paneer without onions", []),
@@ -374,6 +507,10 @@ def test_allergens_in_a_message(text, expected):
         ("don't cancel my order", False),
         ("what is your cancellation policy", False),
         ("show me desserts", False),
+        ("I don't want it anymore, cancel the order", True),
+        ("Never mind, cancel it", True),
+        ("order cancel mat karo", False),
+        ("I do not want to cancel", False),
     ],
 )
 def test_asking_to_cancel(text, expected):
@@ -386,3 +523,24 @@ def test_amounts():
     assert gates.numbers_in("1.5k or 1,200") >= {1500, 1200}
     dish = DISHES["D0001"]
     assert replies.amounts_from({"dishes": [{"price": dish["price"], "rating": 4}]}) == {343}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("a dosa under 350", 350),
+        ("under 1,200 please", 1200),
+        ("under Rs. 1.5k, no peanuts", 1500),
+        ("max 500 rupees", 500),
+        ("two dosas under 350 each", None),
+        ("under 200 per person", None),
+        ("a dosa under 300 calories", None),
+        ("within 500 meters", None),
+        ("within 60 to 90 minutes", None),
+        ("it doesn't have to be under 300 anymore", None),
+        ("max 2", None),
+        ("under 9999999999", None),
+    ],
+)
+def test_spending_caps_in_a_message(text, expected):
+    assert gates.cap_in(text) == expected

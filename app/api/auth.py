@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from app.inputs import Allergens, Rupees
+from app.inputs import Allergens, Rupees, Text
 from app.schemas import Profile
 from app.services import users
 
@@ -41,16 +41,16 @@ class ProfileInput(BaseModel):
     allergens: Allergens = []
     city: str = "Bengaluru"
     budget: Rupees | None = None
-    address: str | None = Field(default=None, max_length=300)
+    address: Text | None = Field(default=None, max_length=300)
 
 
 class SignUp(ProfileInput):
-    email: str = Field(max_length=254)
+    email: Text = Field(max_length=254)
     password: str = Field(min_length=8, max_length=200)
 
 
 class LogIn(BaseModel):
-    email: str = Field(max_length=254)
+    email: Text = Field(max_length=254)
     password: str = Field(max_length=200)
 
 
