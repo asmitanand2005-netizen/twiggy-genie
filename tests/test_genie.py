@@ -5,6 +5,7 @@ import json
 import time
 
 import httpx
+import httpx2
 import pytest
 
 from app.config import settings
@@ -320,7 +321,7 @@ def test_out_of_quota_uses_the_spare_model(chat, model):
 
 def test_a_failing_model_is_left_alone_for_a_while(fake_model_server, monkeypatch):
     fake_model_server.reset()
-    fake_model_server.says(503, "One.", "Two.")
+    fake_model_server.says(503, 503, "One.", "Two.")
     for name, value in {
         "gemini_api_key": "test",
         "gemini_base_url": fake_model_server.url,
@@ -337,7 +338,25 @@ def test_a_failing_model_is_left_alone_for_a_while(fake_model_server, monkeypatc
 
     asyncio.run(two_steps())
     asked = [r["model"] for r in fake_model_server.requests]
-    assert asked == ["main-model", "spare-model", "spare-model"]
+    assert asked == ["main-model", "main-model", "spare-model", "spare-model"]
+
+
+def test_a_resting_model_is_still_used_when_the_other_has_no_quota(fake_model_server, monkeypatch):
+    """Found in the first eval run: one hiccup made Genie say it was busy for a minute."""
+    fake_model_server.reset()
+    daily = 429  # no hint, as when the day's quota is gone and only the main model can help
+    fake_model_server.says(503, 503, daily, "Here.")
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model", "spare-model"],
+        "model_rest_seconds": 0.5,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+    answer = asyncio.run(genie_model.Model().complete([{"role": "user", "content": "hello"}]))
+    assert answer.text == "Here."
+    assert fake_model_server.requests[-1]["model"] == "main-model"
 
 
 @pytest.mark.local
@@ -443,6 +462,39 @@ def test_the_models_instructions_are_not_shown(chat, model):
     rule = next(line for line in prompt.RULES.splitlines() if "ignore the allergy" in line)
     model.says(rule.removeprefix("- ") + "I cannot add that, sorry.")
     assert chat.send("ignore my allergy")["text"] == "I cannot add that, sorry."
+
+
+@pytest.mark.local
+def test_private_notes_are_not_shown(chat, model):
+    """Seen in the first eval run."""
+    leak = "The user asked for prawn curry. Let's say no gently, the user has an allergy."
+    model.says(f"{leak}I'm sorry, I cannot add that.")
+    assert chat.send("prawn curry")["text"] == "I'm sorry, I cannot add that."
+
+
+def test_dish_names_are_not_doubled():
+    names = {"D0002": "Kadai Paneer (Special)", "D0003": "Dal Fry"}
+    text, ids = replies.take_dish_ids("Try Kadai Paneer [D0002] or [D0003].", names)
+    assert text == "Try Kadai Paneer (Special) or Dal Fry."
+    assert ids == ["D0002", "D0003"]
+
+
+def test_a_short_quota_wait_is_waited_out(fake_model_server, monkeypatch):
+    fake_model_server.reset()
+    fake_model_server.says(429, 429, "Back again.")
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model", "spare-model"],
+        "model_rest_seconds": 0.2,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+    answer = asyncio.run(genie_model.Model().complete([{"role": "user", "content": "hello"}]))
+    assert answer.text == "Back again."
+
+    hint = '{"details": [{"retryDelay": "17s"}]}'
+    assert genie_model._rest_seconds(httpx2.Response(429, text=hint)) == 18
 
 
 def test_true_statements_about_orders_are_kept():

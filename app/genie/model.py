@@ -7,6 +7,7 @@ provider means changing settings and not code.
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,6 +20,8 @@ log = logging.getLogger("twiggy.genie")
 
 TIMEOUT = httpx2.Timeout(20, connect=10)
 RETRY_AFTER_SECONDS = 1.5
+# The free tier also limits requests per minute. Waiting a little beats "Genie is busy".
+LONGEST_WAIT_SECONDS = 35
 
 
 # When each failing model may be tried again. Shared by every chat on this server.
@@ -65,22 +68,35 @@ class Model:
         """Try the main model, then the fallback, which has its own free quota."""
         if not settings.gemini_api_key:
             raise ModelUnavailable("Genie is not switched on yet: the site has no model key.")
-        for name in settings.models:
-            last = name == settings.models[-1]
-            if not last and time.monotonic() < _resting_until.get(name, 0):
-                continue
-            for attempt in (1, 2):
-                reply = await self._send(name, messages, tools)
-                if reply is not None and reply.status_code == 200:
-                    if answer := self._read(name, reply):
-                        return answer
-                elif not last or (reply is not None and reply.status_code < 500):
-                    # Out of quota, a bad request, or down with another model to turn to.
-                    _resting_until[name] = time.monotonic() + settings.model_rest_seconds
-                    break
-                if attempt == 1:
-                    await asyncio.sleep(RETRY_AFTER_SECONDS)
+        for may_wait in (True, False):
+            # A resting model goes last, not out: the other one may be out of quota for the day.
+            for name in sorted(settings.models, key=lambda name: _rest_left(name) > 0):
+                if _rest_left(name) > LONGEST_WAIT_SECONDS:
+                    continue
+                if answer := await self._ask(name, messages, tools):
+                    return answer
+            wait = min(_rest_left(name) for name in settings.models)
+            if not may_wait or not 0 < wait <= LONGEST_WAIT_SECONDS:
+                break
+            await asyncio.sleep(wait)
         raise ModelUnavailable("Genie is busy right now. Please try again in a minute.")
+
+    async def _ask(
+        self, name: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
+    ) -> Answer | None:
+        """One model. A server error or an odd answer is tried once more, because most pass."""
+        for attempt in (1, 2):
+            reply = await self._send(name, messages, tools)
+            if reply is None:
+                break  # it timed out, and the user has waited long enough
+            if reply.status_code == 200 and (answer := self._read(name, reply)):
+                return answer
+            if 400 <= reply.status_code < 500:
+                break  # out of quota, or a bad request: the same call will not work again
+            if attempt == 1:
+                await asyncio.sleep(RETRY_AFTER_SECONDS)
+        _resting_until[name] = time.monotonic() + _rest_seconds(reply)
+        return None
 
     async def _send(
         self, name: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None
@@ -122,6 +138,16 @@ class Model:
         if not calls and not text.strip():
             return None  # an empty answer is worth one retry
         return Answer(text=text, tool_calls=calls, raw={"role": "assistant", **message})
+
+
+def _rest_left(name: str) -> float:
+    return _resting_until.get(name, 0) - time.monotonic()
+
+
+def _rest_seconds(reply: httpx2.Response | None) -> float:
+    """Gemini says when its quota returns: seconds for the minute limit, hours for the day."""
+    told = reply is not None and re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', reply.text)
+    return float(told[1]) + 1 if told else settings.model_rest_seconds
 
 
 def _text(content: Any) -> str:

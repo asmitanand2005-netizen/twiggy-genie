@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     gemini_fallback_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
 
-    # After a failure, leave that model alone for this long, so users do not wait for it again.
-    model_rest_seconds: float = 60
+    # After a failure, prefer the other model for this long, so users do not wait again.
+    model_rest_seconds: float = 30
 
     @cached_property
     def models(self) -> list[str]:

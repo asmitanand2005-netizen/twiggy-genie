@@ -19,7 +19,12 @@ _NOT_A_CLAIM = re.compile(
     r"\b(?:no|not|nothing|never|once|when|until|before|after|if|can|to|will|shall)\b|n't|\?",
     re.IGNORECASE,
 )
-_SENTENCE = re.compile(r"(?<=[.!?])(?=\s)|(?<=\n)")
+# Gemini sometimes forgets the space: "gently.I'm sorry".
+_SENTENCE = re.compile(r"(?<=[.!?])(?=\s|[A-Z\"])|(?<=\n)")
+# Genie talking about the user, not to them: its private notes.
+_NOTES = re.compile(
+    r"\bthe user\b|\baccording to (?:the|my) (?:rules|instructions)\b", re.IGNORECASE
+)
 
 
 # Gemini sometimes copies a rule into its answer. Short ones could be ordinary sentences.
@@ -42,12 +47,20 @@ def tidy(text: str) -> str:
 def take_dish_ids(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
     """'Try Masala Dosa [D0001]' -> ('Try Masala Dosa', ['D0001']).
 
-    An id whose dish is not named anywhere in the text is replaced by the name.
+    An id whose dish is not named anywhere in the text is replaced by the name. If only the size
+    is missing ("Kadai Paneer [D0002]"), the size is added.
     """
+
+    def name_if_missing(match: re.Match[str]) -> str:
+        name = names.get(match[1], "")
+        if name.lower() in text.lower():
+            return ""
+        dish, bracket, size = name.partition(" (")
+        said = text[: match.start()].lower().rstrip().endswith(dish.lower())
+        return f"{bracket}{size}" if said else f" {name}"
+
     ids = list(dict.fromkeys(_DISH_ID.findall(text)))
-    clean = _DISH_ID.sub(
-        lambda m: "" if names.get(m[1], "").lower() in text.lower() else f" {names[m[1]]}", text
-    )
+    clean = _DISH_ID.sub(name_if_missing, text)
     return re.sub(r"[ \t]+([,.;:!?])", r"\1", clean).strip(), ids
 
 
@@ -80,6 +93,8 @@ def problems(text: str, known_amounts: set[int], has_order: bool) -> list[str]:
     claims = [s for s in _SENTENCE.split(text) if _CLAIMS_ORDER.search(s)]
     if not has_order and any(not _NOT_A_CLAIM.search(claim) for claim in claims):
         found.append("It says an order was placed, but no order exists.")
+    if _NOTES.search(text):
+        found.append("It contains private notes. Speak only to the user.")
     return found
 
 

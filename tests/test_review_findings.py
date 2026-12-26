@@ -137,6 +137,7 @@ def test_unknown_words_are_named(twiggy):
     found = twiggy.user().call("search_restaurants", query="Spice House 7").data
     assert found["count"] == 0
     assert any("spice house 7" in warning for warning in found["warnings"])
+    assert "Restaurants with a similar name: Spice Kitchen 79." in found["warnings"]
 
 
 # --- Argument shapes that models send ---

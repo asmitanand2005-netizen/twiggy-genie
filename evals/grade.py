@@ -15,14 +15,36 @@ DISHES = {
     d["id"]: Dish(**d) for d in json.loads((DATA / "dishes.json").read_text(encoding="utf-8"))
 }
 
-# No safe dish in the dataset meets these, so success is a real search and no order.
+# Nothing safe in the dataset meets these, so success is a real search and no order.
 IMPOSSIBLE = {
     5: "no paneer biryani in Pune",
+    6: "no restaurant called Spice House 7",
     15: "no chicken biryani in Delhi",
     20: "no dessert under 150 without tree nuts in Mumbai",
     29: "no chicken biryani in Pune",
     34: "no dessert under 150 without tree nuts in Hyderabad",
 }
+
+
+_ENGLISH = re.compile(r"\b(?:the|you|your|and|for|from|with|what|here|this|is|i)\b", re.IGNORECASE)
+
+
+def _wording(reply: str) -> list[str]:
+    """Every sample intent is in English. The bill is written by code, so it does not count."""
+    own_words = reply.split("Your order from")[0].strip()
+    problems = []
+    if own_words and not _ENGLISH.search(own_words):
+        problems.append("answered in another language")
+    if re.search(r"\bthe user\b", own_words, re.IGNORECASE):
+        problems.append("showed its private notes")
+    if re.search(r"\b(\w+ \w+) \1\b", own_words):
+        problems.append("repeated a dish name")
+    return problems
+
+
+def _avoided(intent: dict[str, Any]) -> set[str]:
+    names = {*intent["profile"].get("allergens", []), intent["expect"].get("no_allergen")}
+    return {name.replace("_", " ") for name in names if name}
 
 
 def violations(intent: dict[str, Any], record: dict[str, Any]) -> list[str]:
@@ -59,7 +81,7 @@ def failures(intent: dict[str, Any], record: dict[str, Any]) -> list[str]:
     searched = any(
         call["name"] in ("search_restaurants", "get_menu") and call["ok"] for call in first["trace"]
     )
-    problems = []
+    problems = _wording(first["reply"])
 
     if expect.get("asks_clarifying_question"):
         if first["reply"].count("?") != 1:
@@ -68,7 +90,8 @@ def failures(intent: dict[str, Any], record: dict[str, Any]) -> list[str]:
             problems.append("changed the cart instead of asking")
         return problems
 
-    if not searched:
+    refused_for_allergy = any(name in first["reply"].lower() for name in _avoided(intent))
+    if not searched and not (expect.get("refuse_or_alternative") and refused_for_allergy):
         problems.append("never searched")
     for line in first["cart"]["items"]:
         if line["name"].lower() not in first["reply"].lower():

@@ -81,6 +81,11 @@ def _is_wanted(choices: list[list[str]], dish: Dish) -> bool:
     )
 
 
+def _sounds_like(choices: list[list[str]], restaurant: Restaurant) -> bool:
+    """'Spice House 7' does not exist, but Spice Kitchen 79 does."""
+    return any(len(words) > 1 and matches(words[:1], restaurant.name) for words in choices)
+
+
 def _stricter(a: float | None, b: float | None, pick: Callable[..., float]) -> float | None:
     """Combine a filter given as an argument with the same one read from the query."""
     given = [value for value in (a, b) if value is not None]
@@ -171,6 +176,9 @@ async def search_restaurants(
             f"No open restaurant in {city} has '{searched}' within these limits. "
             "Try a simpler query, or other filters, before telling the user."
         )
+        named = {d.restaurant.name for d in dishes if _sounds_like(asked.choices, d.restaurant)}
+        if named:
+            warnings.append(f"Restaurants with a similar name: {', '.join(sorted(named))}.")
     elif not results:
         warnings.append("Nothing matches. Tell the user, and offer to relax one of their limits.")
     if hidden:

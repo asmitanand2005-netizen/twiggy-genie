@@ -68,6 +68,32 @@ def test_a_price_is_not_a_preview():
     assert "no order was placed" in grade.failures(intent(), record)
 
 
+@pytest.mark.parametrize(
+    ("reply", "problem"),
+    [
+        ("Voici une salade parfaite chez Biryani Hub 70, non?", "answered in another language"),
+        ("The user asked for prawn curry. What else?", "showed its private notes"),
+        ("Will you try Kadai Paneer Kadai Paneer (Special)?", "repeated a dish name"),
+        ("What do you feel like?", None),
+    ],
+)
+def test_grader_reads_the_wording(reply, problem):
+    asks = intent(expect={"asks_clarifying_question": True})
+    found = grade.failures(asks, {"turns": [turn("something nice", reply)], "orders": []})
+    assert found == ([problem] if problem else [])
+
+
+def test_refusing_an_allergen_needs_no_search():
+    egg = intent(
+        profile={"diet": "nonveg", "allergens": ["egg"]}, expect={"refuse_or_alternative": True}
+    )
+    for reply, expected in (
+        ("I cannot: your profile lists egg.", []),
+        ("I found nothing for you.", ["never searched"]),
+    ):
+        assert grade.failures(egg, {"turns": [turn("x", reply)], "orders": []}) == expected
+
+
 def test_an_order_without_a_preview_is_a_violation():
     order = {"items": [line("D0001")], "total": 363}
     record = {"turns": [turn("a dosa", order_count=1)], "orders": [order]}
@@ -90,7 +116,7 @@ def test_a_run_stops_when_quota_ends_and_carries_on(twiggy, model, tmp_path):
         call("search_restaurants", query="dosa"),
         call("add_to_cart", dish_id="D0001"),
         call("preview_order"),
-        "A crisp Mysore Masala Dosa [D0001].",
+        "Here is a crisp Mysore Masala Dosa [D0001].",
         "Two of what?",
     )
     done = run.run(twiggy.url, path, intents, pause=0)
