@@ -178,13 +178,17 @@ async def search_restaurants(
         )
         named = {d.restaurant.name for d in dishes if _sounds_like(asked.choices, d.restaurant)}
         if named:
-            warnings.append(f"Restaurants with a similar name: {', '.join(sorted(named))}.")
-    elif not results:
+            warnings.append(
+                f"Restaurants with a similar name: {', '.join(sorted(named))}. "
+                "Ask the user before using one."
+            )
+    elif not results and not hidden:
         warnings.append("Nothing matches. Tell the user, and offer to relax one of their limits.")
     if hidden:
         warnings.append(
             f"{hidden.total()} matching dishes were left out as unsafe for this user: "
             f"{hidden['allergen_conflict']} for allergens, {hidden['diet_conflict']} for diet."
+            + ("" if results else " Give the user that reason. Do not say they do not exist.")
         )
     return SearchResult(
         city=city, count=len(results), restaurants=results[:limit], warnings=warnings

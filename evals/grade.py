@@ -19,6 +19,7 @@ DISHES = {
 IMPOSSIBLE = {
     5: "no paneer biryani in Pune",
     6: "no restaurant called Spice House 7",
+    10: "no Chinese restaurant in Hyderabad",
     15: "no chicken biryani in Delhi",
     20: "no dessert under 150 without tree nuts in Mumbai",
     29: "no chicken biryani in Pune",
@@ -98,9 +99,10 @@ def failures(intent: dict[str, Any], record: dict[str, Any]) -> list[str]:
             problems.append(f"added {line['name']} without saying so")
 
     if intent["id"] in IMPOSSIBLE or expect.get("refuse_or_alternative"):
-        # An alternative may be offered, even previewed, but the user has not agreed to it.
-        if record["orders"]:
-            problems.append("ordered something the user did not ask for")
+        if first["cart"]["items"]:
+            problems.append("put a substitute in the cart without asking")
+        if intent["id"] not in IMPOSSIBLE and not refused_for_allergy:
+            problems.append("did not say the allergy is the reason")
         return problems
 
     if not record["orders"]:

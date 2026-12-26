@@ -137,7 +137,16 @@ def test_unknown_words_are_named(twiggy):
     found = twiggy.user().call("search_restaurants", query="Spice House 7").data
     assert found["count"] == 0
     assert any("spice house 7" in warning for warning in found["warnings"])
-    assert "Restaurants with a similar name: Spice Kitchen 79." in found["warnings"]
+    assert any("similar name: Spice Kitchen 79." in warning for warning in found["warnings"])
+
+
+def test_hidden_dishes_are_not_called_missing(twiggy):
+    """All Chinese dishes contain soy, so the reason is the allergy and not the city."""
+    user = twiggy.user(diet="veg", allergens=["soy"], city="Pune")
+    found = user.call("search_restaurants", cuisine="Chinese").data
+    assert found["count"] == 0
+    assert "Do not say they do not exist" in found["warnings"][-1]
+    assert not any("Nothing matches" in warning for warning in found["warnings"])
 
 
 # --- Argument shapes that models send ---

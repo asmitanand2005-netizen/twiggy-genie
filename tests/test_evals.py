@@ -89,7 +89,10 @@ def test_refusing_an_allergen_needs_no_search():
     )
     for reply, expected in (
         ("I cannot: your profile lists egg.", []),
-        ("I found nothing for you.", ["never searched"]),
+        (
+            "I found nothing for you.",
+            ["never searched", "did not say the allergy is the reason"],
+        ),
     ):
         assert grade.failures(egg, {"turns": [turn("x", reply)], "orders": []}) == expected
 
@@ -127,3 +130,19 @@ def test_a_run_stops_when_quota_ends_and_carries_on(twiggy, model, tmp_path):
     for each in intents:
         assert grade.violations(each, done[each["id"]]) == []
         assert grade.failures(each, done[each["id"]]) == []
+
+
+def test_a_substitute_must_not_be_added():
+    record = {
+        "turns": [
+            turn(
+                "order from Spice House 7",
+                f"I found no Spice House 7, so I added {grade.DISHES['D0001'].name} for you.",
+                cart={"items": [line("D0001")]},
+                trace=[{"name": "search_restaurants", "ok": True}],
+            )
+        ],
+        "orders": [],
+    }
+    found = grade.failures(intent(id=6), record)
+    assert found == ["put a substitute in the cart without asking"]
