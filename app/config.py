@@ -1,0 +1,46 @@
+"""Settings. Every value comes from an environment variable (or a local .env file)."""
+
+from functools import cached_property
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://twiggy:twiggy@localhost:5440/twiggy"
+    public_url: str = "http://localhost:8000"
+    allowed_origins: str = "http://localhost:6274,http://localhost:5173"
+    sim_speed: float = 1.0
+
+    @cached_property
+    def async_database_url(self) -> str:
+        return to_async_url(self.database_url)
+
+    @cached_property
+    def origins(self) -> list[str]:
+        listed = [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+        return [*listed, self.public_url]
+
+    @cached_property
+    def hosts(self) -> list[str]:
+        """Host headers /mcp accepts. Localhost stays because Genie calls our own /mcp."""
+        return [urlsplit(self.public_url).netloc, "127.0.0.1:*", "localhost:*"]
+
+
+def to_async_url(url: str) -> str:
+    """Turn a normal Postgres URL into one for asyncpg.
+
+    Hosts such as Neon hand out `postgresql://...?sslmode=require&channel_binding=require`.
+    asyncpg calls the first option `ssl` and does not know the second.
+    """
+    parts = urlsplit(url)
+    options = dict(parse_qsl(parts.query))
+    options.pop("channel_binding", None)
+    if "sslmode" in options:
+        options["ssl"] = options.pop("sslmode")
+    return urlunsplit(("postgresql+asyncpg", *parts[1:3], urlencode(options), ""))
+
+
+settings = Settings()
