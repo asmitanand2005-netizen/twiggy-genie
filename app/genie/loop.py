@@ -147,7 +147,10 @@ class Turn:
         ]
         while True:
             may_call = self.calls_made < MAX_TOOL_CALLS
-            answer = await self.model.complete(messages, offered if may_call else None)
+            # With a priced order in hand, code can show the bill without the model's words.
+            answer = await self.model.complete(
+                messages, offered if may_call else None, patient=self.preview is None
+            )
             if not answer.tool_calls or not may_call:
                 break
             messages.append(answer.raw)

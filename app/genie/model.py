@@ -64,9 +64,15 @@ class Model:
     usage: Usage = field(default_factory=Usage)
 
     async def complete(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        patient: bool = True,
     ) -> Answer:
-        """Try the main model, then the fallbacks, which have their own free quotas."""
+        """Try the main model, then the fallbacks, which have their own free quotas.
+
+        If all fail, wait for a short quota to return, unless the caller is not `patient`.
+        """
         if not settings.gemini_api_key:
             raise ModelUnavailable("Genie is not switched on yet: the site has no model key.")
         for may_wait in (True, False):
@@ -77,7 +83,7 @@ class Model:
                 if answer := await self._ask(name, messages, tools):
                     return answer
             wait = min(_rest_left(name) for name in settings.models)
-            if not may_wait or not 0 < wait <= LONGEST_WAIT_SECONDS:
+            if not (may_wait and patient) or not 0 < wait <= LONGEST_WAIT_SECONDS:
                 break
             await asyncio.sleep(wait)
         if wait > OUT_FOR_THE_DAY_SECONDS:

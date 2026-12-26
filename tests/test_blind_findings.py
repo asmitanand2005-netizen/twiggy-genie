@@ -1,6 +1,7 @@
 """Bugs found by the blind test (evals/blind_tasks.json). Each test failed before its fix."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -193,3 +194,28 @@ def test_out_of_quota_for_the_day_is_said_plainly(fake_model_server, monkeypatch
     monkeypatch.setattr(genie_model, "_resting_until", {})
     with pytest.raises(genie_model.ModelUnavailable, match="under Restaurants"):
         asyncio.run(genie_model.Model().complete([{"role": "user", "content": "hello"}]))
+
+
+def test_no_waiting_when_the_caller_is_in_a_hurry(fake_model_server, monkeypatch):
+    fake_model_server.reset()
+    fake_model_server.says(429)
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model", "spare-model"],
+        "model_rest_seconds": 5,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+    started = time.monotonic()
+    with pytest.raises(genie_model.ModelUnavailable):
+        asyncio.run(genie_model.Model().complete([], patient=False))
+    assert time.monotonic() - started < 4
+
+
+@pytest.mark.local
+def test_the_bill_is_shown_if_the_model_fails_after_the_preview(chat, model):  # noqa: F811
+    model.says(*ORDER_DOSA, 503)
+    reply = chat.send("a dosa please")
+    assert "Total ₹363" in reply["text"]
+    assert "Your order is placed" in chat.send("yes")["text"]
