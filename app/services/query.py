@@ -37,8 +37,8 @@ _WITHOUT = re.compile(
 )
 # "10 paneer biryanis" and "get me 2 dosas", but not "Spice House 7 brownie".
 _COUNT = re.compile(
-    r"(?:^\s*|[,/&]\s*|\b(?:me|us|get|give|order|add|send|want|need|for|of|and|or|with)\s+)"
-    r"\d+\s+(?=[a-z])"
+    r"(?:^\s*|[,/&]\s*|\b(?:please|make|deliver|me|us|get|give|order|add|send|want|need|for|of|and|or|with)\s+)"
+    r"\d+\s+(?=[a-z])|\bfor\s+\d+\s*$"
 )
 
 

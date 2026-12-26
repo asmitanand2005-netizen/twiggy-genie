@@ -2,12 +2,14 @@
 
 import asyncio
 import time
+from pathlib import Path
 
 import pytest
 
 from app.config import Settings, settings
 from app.genie import gates, replies
 from app.genie import model as genie_model
+from evals import run
 from tests.fake_model import call
 from tests.test_genie import ORDER_DOSA, Chat, chat  # noqa: F401  (chat is a fixture)
 
@@ -112,28 +114,25 @@ def test_i_know_alone_is_not_a_yes(text):
 # --- Task 10: a question between the bill and the yes ---
 
 
-@pytest.fixture
-def asked_after_preview(chat, model):  # noqa: F811
+@pytest.mark.local
+def test_the_bill_is_shown_again_under_an_answer(chat, model):  # noqa: F811
     model.says(*ORDER_DOSA, "A classic.")
     chat.send("a dosa please")
     model.says("It goes to your home in Bengaluru.")
-    chat.send("Which address is it going to?")
-    return chat
+    reply = chat.send("Which address is it going to?")
+    assert reply["text"].startswith("It goes to your home in Bengaluru.")
+    assert reply["preview"]["total"] == 363 and "Shall I place this order?" in reply["text"]
+    assert "Your order is placed" in chat.send("yes, order it")["text"]
+    assert len(chat.orders()) == 1
 
 
 @pytest.mark.local
-def test_an_order_after_a_question_is_placed(asked_after_preview):
-    reply = asked_after_preview.send("yes, order it")
-    assert "Your order is placed" in reply["text"]
-    assert len(asked_after_preview.orders()) == 1
-
-
-@pytest.mark.local
-@pytest.mark.parametrize("text", ["ok", "yes", "okay thanks"])
-def test_a_bare_ok_to_an_answer_orders_nothing(asked_after_preview, model, text):
-    model.says("Great.")
-    asked_after_preview.send(text)
-    assert asked_after_preview.orders() == []
+def test_a_false_claim_of_a_change_is_visible_on_the_bill(chat, model):  # noqa: F811
+    """Found by the second review: a yes then ordered one dosa with no bill on screen."""
+    model.says(*ORDER_DOSA, "A classic.")
+    chat.send("a dosa please")
+    model.says("Done, I have made it two.")
+    assert "1 × Mysore Masala Dosa" in chat.send("can you make it two?")["text"]
 
 
 @pytest.mark.local
@@ -259,3 +258,64 @@ def test_a_dish_may_be_added_with_the_name_of_its_restaurant(twiggy):
     assert user.call("add_to_cart", dish_id="D0001", restaurant_id="Chaat Hub 1").data["ok"]
     reply = user.call("add_to_cart", dish_id="D0001", restaurant_id="Royal Co 19")
     assert not reply.data["ok"]
+
+
+# --- Found by the second independent review ---
+
+
+@pytest.mark.local
+def test_an_unsafe_dish_named_in_a_refusal_is_still_not_offered(twiggy, model):
+    jain = Chat(twiggy, diet="jain", allergens=["dairy"], city="Delhi")
+    model.says("I cannot add Gulab Jamun, because it contains dairy.")
+    jain.send("add gulab jamun")
+    model.says("Nothing sweet is safe. How about Gulab Jamun?")
+    assert jain.send("any dessert")["text"] == "Nothing sweet is safe."
+
+
+@pytest.mark.local
+def test_a_failed_correction_keeps_the_true_part(chat, model):  # noqa: F811
+    model.says("It is crisp. It costs ₹999.", 503)
+    assert chat.send("tell me about dosas")["text"] == "It is crisp."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Would you like to order Gulab Jamun?",
+        "What about Gulab Jamun?",
+        "I can offer you Gulab Jamun.",
+        "How about our Gulab Jamun?",
+    ],
+)
+def test_ways_to_offer_an_unknown_dish(text):
+    assert replies.problems(text, set(), False, {"Dal Fry"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "How about South Indian or Chinese today?",
+        "Would you like to try two or three Mysore Masala Dosas?",
+        "How about Mysore Masala Dosas?",
+        "Sweet Junction 91 is closed right now, so I cannot place an order there.",
+    ],
+)
+def test_good_replies_are_left_alone(text):
+    assert not replies.problems(text, set(), False, {"Mysore Masala Dosa (Large)"})
+
+
+def test_an_ordinary_sentence_about_the_order_is_kept():
+    text = "Your order from Chaat Hub 1 has no peanuts. I chose the milder dosa."
+    assert replies.without_bill(text) == text
+
+
+@pytest.mark.parametrize("query", ["please 2 dosas", "dosa for 2", "make 2 dosas", "R001"])
+def test_counts_and_ids_in_a_search(twiggy, query):
+    assert twiggy.user().call("search_restaurants", query=query).data["count"] > 0
+
+
+def test_every_model_we_use_has_a_price_and_every_outage_is_noticed():
+    settings_now = Settings(_env_file=None, gemini_model="gemini-3.5-flash-lite")
+    assert set(settings_now.models) <= set(run.PRICES)
+    source = Path(genie_model.__file__).read_text(encoding="utf-8")
+    assert all(sign in source for sign in run.UNAVAILABLE)

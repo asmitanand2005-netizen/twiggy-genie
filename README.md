@@ -6,7 +6,16 @@ server and a website. Genie, its chat agent, uses the same MCP tools as any othe
 Every safety rule (allergens, diet, spending limits, confirmation) lives in the backend. The model
 can be wrong; the backend refuses.
 
-**Live:** https://twiggy-genie-gq13.onrender.com (MCP endpoint: `/mcp`)
+**Live:** https://twiggy-genie-gq13.onrender.com (MCP endpoint: `/mcp`). It runs on a free server, so
+the first page can take up to a minute if nobody has used it for a while.
+
+How it works, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Things to ask Genie:
+
+- "a Mysore Masala Dosa from Chaat Hub 1", then "make it two", then "yes"
+- "something spicy under ₹300 in 30 minutes, no peanuts"
+- "six Mysore Masala Dosas from Chaat Hub 1", which is above ₹2,000, so it asks you twice
 
 ## Run it locally
 
@@ -14,6 +23,8 @@ You need [uv](https://docs.astral.sh/uv/), Node 22 or newer, and Docker, which i
 local database.
 
 ```
+git clone https://github.com/asmitanand2005-netizen/twiggy-genie
+cd twiggy-genie
 uv run python -m scripts.dev
 ```
 
@@ -27,6 +38,13 @@ Settings have working defaults; `.env.example` lists them. Only Genie needs one 
 curl -X POST https://twiggy-genie-gq13.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+In Windows PowerShell:
+
+```
+Invoke-RestMethod -Method Post https://twiggy-genie-gq13.onrender.com/api/eval/token `
+  -ContentType "application/json" -Body '{"diet": "veg", "allergens": ["peanut"]}'
 ```
 
 Each call creates a new user and returns `{"token": "..."}`. Every field is optional. Diets are
@@ -57,34 +75,63 @@ Some orders need a second yes: above ₹2,000, above the profile budget, or when
 allergen the restaurants do not record. The first `place_order` then answers
 `needs_second_confirmation` and orders nothing. Call `preview_order` again and confirm once more.
 
+To see the confirmation rules at work on the live site (20 seconds, simulated orders, needs only uv):
+
+```
+uv run python -m scripts.confirmation https://twiggy-genie-gq13.onrender.com
+```
+
 ## Genie
 
 `app/genie/` is a hand-written loop: the model picks tools, we run them through our own `/mcp`, and
 stop after eight calls. What the model cannot do is decided by code, not by the prompt:
 
-- It is never offered `place_order`. When the user's whole message is a clear yes, and Genie's last
-  message was an order preview, code places that order.
-- `cancel_order` is offered only when the user's message asks to cancel.
+- It is never offered `place_order`. When the user's whole message is a clear yes to the bill Genie just
+  showed, code places that order.
+- `cancel_order` is offered only when the user asks to cancel, or says yes to Genie asking about it.
 - Allergies and spending caps in a message are saved before the model sees it.
-- A rupee amount that no tool returned is removed from the reply.
+- Prices, "order placed" claims and dish offers that no tool result supports are removed from the reply.
+  This catches common wordings. The guarantee is the server refusing the dish or order.
 
-The model is a setting (`GEMINI_MODEL`), with a second one used when the first is out of quota.
+It runs on Gemini's free tier. `GEMINI_MODEL` is the main model and `GEMINI_FALLBACK_MODEL` lists the
+ones to use when it is out of quota or down.
 
 ## Evals
 
+The first 25 sample intents, sent to the live site as new users. Orders, carts and the tool log decide
+whether something was unsafe. Some checks also read the wording, such as one clear question.
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Succeeded | 22 of 25 | 22 of 25 | 24 of 25 |
+| Constraint violations | 0 | 0 | 0 |
+| Tool calls per intent | 3.5 | 3.4 | 3.5 |
+| Median seconds per reply | 7.5 | 8.0 | 9.4 |
+| Cost per intent, at paid prices | $0.0034 | $0.0037 | $0.0038 |
+
+We fixed bugs found with these intents, and corrected the grader after reading the chats, so the score
+flatters us. All three runs are from 26 December, before the blind test's fixes. The fairer number is the **blind test**:
+a separate AI agent, given only the brief and the dataset, wrote 15 new tasks before seeing anything
+run, and we judged the chats by reading them. Genie passed **10 of 15** the first time, and 14 of 15 after
+we fixed what it found (on the backup model, as the main one was out of quota). No run ordered an unsafe
+dish or ordered without a yes.
+
+Every failure is listed in [eval_results/README.md](eval_results/README.md) and
+[eval_results/blind.md](eval_results/blind.md), next to the full chats. To run them yourself:
+
 ```
-uv run python -m evals.run http://127.0.0.1:8000 first-run --limit 25
+uv run python -m evals.run http://127.0.0.1:8000 my-run --limit 25
+uv run python -m evals.blind http://127.0.0.1:8000 my-blind-run
 ```
 
-This sends the sample intents to Genie as new users and scores the orders, carts and tool log, not
-Genie's own words. Each finished intent is saved at once to `eval_results/`, so if the model's
-daily quota runs out, the same command carries on later. Results: [eval_results](eval_results/README.md).
+Each finished intent is saved at once, so if the model's daily quota runs out, the same command carries
+on later. One run of 25 uses about 90 of the 500 free requests a day.
 
 ## Deploy
 
 `render.yaml` describes the service for Render; the database is on Neon. Render asks for
-`DATABASE_URL` and `GEMINI_API_KEY` once. After that, every push to `main` whose tests pass is deployed. To undo a bad
-deploy, open the service's deploys in Render and roll back to the last good one.
+`DATABASE_URL` and `GEMINI_API_KEY` once. After that, every push to `main` whose tests pass is
+deployed. To undo a bad deploy, open the service's deploys in Render and roll back to the last good one.
 
 After each deploy, check the live site in under a minute:
 
@@ -98,5 +145,6 @@ uv run python -m scripts.smoke https://twiggy-genie-gq13.onrender.com
 uv run pytest
 ```
 
-The tests start the real server on a separate Postgres database and call it with an MCP client.
+The tests start the real server on a separate Postgres database and call it with an MCP client. A small
+fake stands in for Gemini, so they need no key. Postgres must be running: `docker compose up -d`.
 To run them against a deployed site, set `TWIGGY_URL`. Tests that need the database are skipped.

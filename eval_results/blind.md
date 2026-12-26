@@ -22,5 +22,7 @@ What failed in the first run, all in our code:
 - 10: a question between the bill and the yes made Genie ask again, and it did not know the address.
 - 12 (also the MCP failure): a closed restaurant was called unknown instead of closed.
 
+In run 2 only task 12 failed, on another cause: the "91" in the restaurant's name was read as a quantity.
+
 Runs 2 and 3 are not blind: the fixes were made for these tasks. They also ran on the first backup
 model, `gemini-3.1-flash-lite`, because the main model had used its 500 free requests for the day.

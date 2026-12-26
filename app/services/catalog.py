@@ -80,6 +80,7 @@ def _is_wanted(choices: list[list[str]], dish: Dish) -> bool:
     return not choices or any(
         matches(words, described)
         or (len(words) > 1 and matches(words, dish.restaurant.name))
+        or words == [dish.restaurant_id.lower()]
         or (set(full_name) <= set(words) and matches(_without(words, full_name), described))
         for words in choices
     )

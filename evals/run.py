@@ -20,7 +20,15 @@ from evals import grade
 RESULTS = Path(__file__).parent.parent / "eval_results"
 # Published paid prices in dollars per million tokens (input, output), read on 26 Dec 2026.
 # The free tier costs nothing; this is what the same run would cost.
-PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50), "gemini-3.8-flash": (0.75, 3.75)}
+PRICES = {
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.1-flash-lite": (0.25, 1.50),
+    "gemini-3.8-flash": (0.75, 3.75),
+}
+
+
+# How Genie says that no model could answer. See app/genie/model.py.
+UNAVAILABLE = ("Genie is busy", "used up its free AI quota", "not switched on")
 
 
 class OutOfQuota(Exception):
@@ -51,7 +59,7 @@ def _say(
     seconds = round(time.monotonic() - started, 1)
     events = [json.loads(line[6:]) for line in reply.text.splitlines() if line]
     shown = next(e for e in events if e["type"] == "message")
-    if "Genie is busy" in shown["text"] or "not switched on" in shown["text"]:
+    if any(sign in shown["text"] for sign in UNAVAILABLE):
         raise OutOfQuota(shown["text"])
     turn = {
         "user": message,

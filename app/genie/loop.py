@@ -46,7 +46,7 @@ class Turn:
             if old.role == "user":
                 self.amounts |= gates.numbers_in(old.text)
             else:
-                self.names.add(old.text)
+                self.names |= set(old.data.get("names", []))
             self.amounts |= set(old.data.get("amounts", []))
             self.dishes |= {d["dish_id"]: d for d in old.data.get("dishes", [])}
 
@@ -177,9 +177,26 @@ class Turn:
                     "Write the same reply again without that.",
                 },
             ]
-            text = replies.tidy((await self.model.complete(messages)).text)
+            try:
+                again = await self.model.complete(messages, patient=False)
+                text = replies.tidy(again.text)
+            except ModelUnavailable:
+                pass  # keep the first reply, without its untrue sentences
             text = replies.without_problems(text, amounts, has_order, self.names)
+
+        # "Which address?" is about the bill on screen, so show the bill again under the answer.
+        # Then a yes still answers Genie's latest message, and the user sees what they agree to.
+        if self._is_about_the_bill(text):
+            async for event in self.use("preview_order", {}):
+                if event["type"] != "result":
+                    yield event
         yield self.say(text)
+
+    def _is_about_the_bill(self, text: str) -> bool:
+        """The user asked something while a bill was waiting, and nothing has changed since."""
+        was_waiting = (self.past.pending or {}).get("kind") == "order"
+        untouched = not (self.changed or self.order or self.preview)
+        return was_waiting and untouched and "?" in self.message and "?" not in text
 
     async def _save_limits(self) -> AsyncIterator[Event]:
         """Save an allergy or a spending cap in the message before anything else happens."""
@@ -283,11 +300,6 @@ class Turn:
             return {"kind": "order", "confirmation_id": self.preview["confirmation_id"]}
         if text.rstrip().endswith("?") and "cancel" in text.lower():
             return {"kind": "cancel"}
-        # "Which address?" does not end the preview it asks about. But Genie's last message is no
-        # longer that preview, so only a yes that says "order" may answer it.
-        waiting = (self.past.pending or {}).get("confirmation_id")
-        if waiting and "?" in self.message and "?" not in text and not (self.changed or self.order):
-            return {"kind": "order", "confirmation_id": waiting, "say_order": True}
         return None
 
 
@@ -297,7 +309,6 @@ async def run(
     """The whole turn. `confirm` and `review` are the website's buttons."""
     yield {"type": "conversation", "conversation_id": past.conversation_id}
     waiting = (past.pending or {}).get("confirmation_id")
-    said_yes = gates.says_to_order if (past.pending or {}).get("say_order") else gates.is_yes
     turn = None
     reply: Event = {"type": "message", "text": "", "dishes": [], "preview": None, "order": None}
     try:
@@ -305,7 +316,7 @@ async def run(
             turn = Turn(past, tools, message)
             if confirm and confirm != waiting:
                 steps = turn.show_preview("That preview is out of date, so nothing was ordered.")
-            elif waiting and (confirm or (said_yes(message) and past.up_to_date)):
+            elif waiting and (confirm or (gates.is_yes(message) and past.up_to_date)):
                 steps = turn.approve(waiting)
             elif review:
                 steps = turn.show_preview()
@@ -329,6 +340,7 @@ async def run(
         data |= {
             "trace": turn.trace,
             "amounts": sorted(turn.amounts),
+            "names": replies.names_in(reply["text"], turn.names),
             "usage": vars(turn.model.usage),
         }
     await history.finish_turn(past, reply["text"], data, pending)

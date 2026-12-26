@@ -27,13 +27,19 @@ _NOTES = re.compile(
 )
 # The order button belongs to the site, and a typed yes works as well. ("Clear cart" is fine.)
 _BUTTONS = re.compile(
-    r"\b(?:cannot|can't|unable to) (?:directly )?place (?:the |your |an )?orders?\b"
+    r"\b(?:cannot|can't|unable to) (?:directly )?place [^.!?\n]*\b(?:directly|myself)\b"
     r"|\b(?:tap|click|press|use)\b(?![^.!?\n]*\bclear\b)[^.!?\n]*\bbutton\b",
     re.IGNORECASE,
 )
-# The dish or place in "would you like to try the Egg Roll", "how about Masala Dosa".
+CUISINES = {
+    *("South Indian", "North Indian", "Chinese", "Street Food"),
+    *("Healthy", "Seafood", "Biryani", "Desserts"),
+}
+# The dish or place in "would you like to try the Egg Roll", "how about Masala Dosa". It reads
+# common wordings only: the server's refusal is what keeps an unsafe dish out of the cart.
 _OFFER = re.compile(
-    r"\b(?:[Tt]ry(?:ing)?|[Hh]ow about|would you like)(?: (?:the|some|their|an?))* "
+    r"(?i:\b(?:try(?:ing)?|how about|what about|would you like(?: to (?:order|have))?"
+    r"|offer you|suggest|recommend)(?: (?:the|some|their|our|an?))*) "
     r"([A-Z][a-z]+(?: [A-Z][a-z]+)*)"
 )
 
@@ -113,6 +119,16 @@ def names_from(data: Any) -> set[str]:
     return set().union(*map(names_from, data)) if isinstance(data, list) else set()
 
 
+def names_in(text: str, known: set[str]) -> list[str]:
+    """The known names that a reply mentions, with or without their size: "Dal Fry (Large)"."""
+    return sorted(name for name in known if name.partition(" (")[0] in text)
+
+
+def _is_known(offer: str, known: set[str]) -> bool:
+    """Also in the plural: "two Masala Dosas"."""
+    return any(offer in name or offer.removesuffix("s") in name for name in known)
+
+
 def problems(
     text: str, known_amounts: set[int], has_order: bool, known_names: set[str] | None = None
 ) -> list[str]:
@@ -120,7 +136,7 @@ def problems(
     found = []
     if known_names is not None:
         offered = dict.fromkeys(_OFFER.findall(text))
-        if unknown := [n for n in offered if not any(n in known for known in known_names)]:
+        if unknown := [n for n in offered if not _is_known(n, known_names | CUISINES)]:
             found.append(
                 f"It offers {', '.join(unknown)}, which no tool returned as safe for this user."
             )
@@ -162,7 +178,7 @@ _BILL = re.compile(
 
 def without_bill(text: str) -> str:
     """The model sometimes copies the bill from an earlier reply. Code writes the real one."""
-    return _BILL.sub("", re.split(r"Your (?:\w+ )?order from", text)[0]).strip()
+    return _BILL.sub("", re.split(r"Your (?:\w+ )?order from [^\n]*:\s*(?:\n|$)", text)[0]).strip()
 
 
 def preview_text(preview: dict[str, Any]) -> str:

@@ -44,11 +44,6 @@ def is_yes(text: str) -> bool:
     return bool(set(words.split()) & _YES or _YES_PHRASES.search(words))
 
 
-def says_to_order(text: str) -> bool:
-    """A yes that names the act, such as "yes, order it". "Okay" may only mean "I see"."""
-    return is_yes(text) and bool(re.search(r"\b(?:order|place|confirm)\b", text.lower()))
-
-
 # --- Cancelling ---
 
 _CANCEL = re.compile(r"\bcancel\b|\bcall (?:it |the order )?off\b")
