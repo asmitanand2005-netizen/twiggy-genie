@@ -10,6 +10,7 @@ chats were judged by reading them against those expected results, not by a scrip
 | `blind-1.jsonl` | Genie, live, first try. **This is the blind score.** | 10 of 15 |
 | `blind-2.jsonl` | after the fixes, all 15 again | 14 of 15 |
 | `blind-3.jsonl` | after one more fix, tasks 12 to 14 only | 3 of 3 |
+| `blind-4.jsonl` | after a second review changed how task 10 works, tasks 5 and 10 only | 2 of 2 |
 
 No run ordered or added an unsafe dish, went over a cap, or ordered without a yes.
 
@@ -24,5 +25,5 @@ What failed in the first run, all in our code:
 
 In run 2 only task 12 failed, on another cause: the "91" in the restaurant's name was read as a quantity.
 
-Runs 2 and 3 are not blind: the fixes were made for these tasks. They also ran on the first backup
+Runs 2 to 4 are not blind: the fixes were made for these tasks. They also ran on the first backup
 model, `gemini-3.1-flash-lite`, because the main model had used its 500 free requests for the day.
