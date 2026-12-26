@@ -224,7 +224,11 @@ async def search_restaurants(
             )
         )
     return SearchResult(
-        city=city, count=len(results), restaurants=results[:limit], warnings=warnings
+        city=city,
+        count=len(results),
+        restaurants=results[:limit],
+        closed_restaurants=[] if results else [r.name for r in named_but_closed],
+        warnings=warnings,
     )
 
 

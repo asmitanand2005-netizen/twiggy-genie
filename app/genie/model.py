@@ -22,6 +22,7 @@ TIMEOUT = httpx2.Timeout(20, connect=10)
 RETRY_AFTER_SECONDS = 1.5
 # The free tier also limits requests per minute. Waiting a little beats "Genie is busy".
 LONGEST_WAIT_SECONDS = 35
+OUT_FOR_THE_DAY_SECONDS = 600
 
 
 # When each failing model may be tried again. Shared by every chat on this server.
@@ -65,11 +66,11 @@ class Model:
     async def complete(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None
     ) -> Answer:
-        """Try the main model, then the fallback, which has its own free quota."""
+        """Try the main model, then the fallbacks, which have their own free quotas."""
         if not settings.gemini_api_key:
             raise ModelUnavailable("Genie is not switched on yet: the site has no model key.")
         for may_wait in (True, False):
-            # A resting model goes last, not out: the other one may be out of quota for the day.
+            # A resting model goes last, not out: another may be out of quota for the day.
             for name in sorted(settings.models, key=lambda name: _rest_left(name) > 0):
                 if _rest_left(name) > LONGEST_WAIT_SECONDS:
                     continue
@@ -79,6 +80,11 @@ class Model:
             if not may_wait or not 0 < wait <= LONGEST_WAIT_SECONDS:
                 break
             await asyncio.sleep(wait)
+        if wait > OUT_FOR_THE_DAY_SECONDS:
+            raise ModelUnavailable(
+                "Genie has used up its free AI quota for today. You can still find dishes under "
+                "Restaurants, add them to your cart and order from there."
+            )
         raise ModelUnavailable("Genie is busy right now. Please try again in a minute.")
 
     async def _ask(

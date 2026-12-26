@@ -43,6 +43,9 @@ class SearchResult(BaseModel):
     city: str
     count: int = Field(description="Matching open restaurants, before the limit")
     restaurants: list[RestaurantMatch]
+    closed_restaurants: list[str] = Field(
+        default=[], description="Named in the query, but closed now, so they cannot take orders"
+    )
     warnings: list[str]
 
 

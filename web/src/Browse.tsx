@@ -17,6 +17,7 @@ export default function Browse(props: { city: string; onCart: (cart: Cart) => vo
   const [query, setQuery] = useState("");
   const [cuisine, setCuisine] = useState("");
   const [found, setFound] = useState<Restaurant[] | null>(null);
+  const [closed, setClosed] = useState<string[]>([]);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -38,7 +39,10 @@ export default function Browse(props: { city: string; onCart: (cart: Cart) => vo
         const filters = new URLSearchParams({ limit: "40" });
         if (words) filters.set("query", words);
         if (kind) filters.set("cuisine", kind);
-        const reply = await call<{ restaurants: Restaurant[] }>(`/restaurants?${filters}`);
+        const reply = await call<{ restaurants: Restaurant[]; closed_restaurants: string[] }>(
+          `/restaurants?${filters}`,
+        );
+        setClosed(reply.closed_restaurants);
         setFound(reply.restaurants);
         setMenu(null);
       }),
@@ -118,7 +122,11 @@ export default function Browse(props: { city: string; onCart: (cart: Cart) => vo
       </form>
       {errorLine}
       {found?.length === 0 && (
-        <p className="quiet">Nothing matches that and fits your profile. Try fewer words.</p>
+        <p className="quiet">
+          {closed.length > 0
+            ? `Closed right now: ${closed.join(", ")}.`
+            : "Nothing matches that and fits your profile. Try fewer words."}
+        </p>
       )}
       <ul className="restaurants">
         {found?.map((r) => (

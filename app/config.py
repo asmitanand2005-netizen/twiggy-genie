@@ -20,10 +20,11 @@ class Settings(BaseSettings):
     sim_speed: float = 1.0
     port: int = 8000  # Render sets PORT
 
-    # Genie's model. The fallback is used when the first is out of quota or down.
+    # Genie's model. The fallbacks (comma separated) are used in order when it is out of quota
+    # or down. Each has its own free quota: 500 requests a day for 3.5 Flash-Lite, 20 for Flash.
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_fallback_model: str = "gemini-3.8-flash"
+    gemini_fallback_model: str = "gemini-3.1-flash-lite,gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
 
     # After a failure, prefer the other model for this long, so users do not wait again.
@@ -31,7 +32,8 @@ class Settings(BaseSettings):
 
     @cached_property
     def models(self) -> list[str]:
-        return [m for m in (self.gemini_model, self.gemini_fallback_model) if m]
+        names = f"{self.gemini_model},{self.gemini_fallback_model}".split(",")
+        return [name.strip() for name in names if name.strip()]
 
     @cached_property
     def own_mcp_url(self) -> str:

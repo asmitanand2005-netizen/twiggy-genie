@@ -1,8 +1,12 @@
 """Bugs found by the blind test (evals/blind_tasks.json). Each test failed before its fix."""
 
+import asyncio
+
 import pytest
 
+from app.config import Settings, settings
 from app.genie import gates, replies
+from app.genie import model as genie_model
 from tests.fake_model import call
 from tests.test_genie import ORDER_DOSA, Chat, chat  # noqa: F401  (chat is a fixture)
 
@@ -16,6 +20,7 @@ from tests.test_genie import ORDER_DOSA, Chat, chat  # noqa: F401  (chat is a fi
 def test_search_says_that_a_restaurant_is_closed(twiggy, query):
     found = twiggy.user(diet="veg").call("search_restaurants", query=query).data
     assert found["count"] == 0
+    assert found["closed_restaurants"] == ["Sweet Junction 91"]
     warnings = " ".join(found["warnings"])
     assert "Sweet Junction 91 (R091) is closed" in warnings
     assert "Sweet Corner" not in warnings, "another restaurant is no answer"
@@ -165,3 +170,26 @@ def test_genie_does_not_send_users_to_a_button():
     text = "I cannot place orders directly. Please tap the button on the screen."
     assert replies.problems(text, set(), False)
     assert replies.without_problems(text, set(), False) == ""
+
+
+# --- The day's free quota ran out during this test ---
+
+
+def test_several_fallback_models_in_order():
+    models = Settings(gemini_model="a", gemini_fallback_model="b, c").models
+    assert models == ["a", "b", "c"]
+
+
+def test_out_of_quota_for_the_day_is_said_plainly(fake_model_server, monkeypatch):
+    fake_model_server.reset()
+    fake_model_server.says(429)
+    for name, value in {
+        "gemini_api_key": "test",
+        "gemini_base_url": fake_model_server.url,
+        "models": ["main-model", "spare-model"],
+        "model_rest_seconds": 40_000,
+    }.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(genie_model, "_resting_until", {})
+    with pytest.raises(genie_model.ModelUnavailable, match="under Restaurants"):
+        asyncio.run(genie_model.Model().complete([{"role": "user", "content": "hello"}]))
