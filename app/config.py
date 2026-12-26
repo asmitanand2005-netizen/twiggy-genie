@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql://twiggy:twiggy@localhost:5440/twiggy"
+    database_url: str = "postgresql://twiggy:twiggy@127.0.0.1:5440/twiggy"
     public_url: str = "http://localhost:8000"
     allowed_origins: str = "http://localhost:6274,http://localhost:5173"
     sim_speed: float = 1.0

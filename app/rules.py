@@ -59,6 +59,7 @@ _SYNONYMS |= {
     "nut": {"peanut", "tree_nut"},  # someone who says "nuts" may mean either
     "seafood": {"shellfish", "fish"},
 }
+_ALLERGY_FILLER = re.compile(r"^(no|without) | (allergy|allergie|allergic|free|product)$")
 _NO_ALLERGY = {"", "none", "no", "nil", "na", "n a", "nothing"}
 
 
@@ -74,9 +75,7 @@ def normalise_allergens(names: Iterable[str]) -> set[str]:
     for name in names:
         for part in re.split(r"[,;/&+]|\band\b|\bor\b", name.lower()):
             phrase = simplify(part)
-            phrase = re.sub(
-                r"^(no|without) | (allergy|allergie|allergic|free|product)$", "", phrase
-            )
+            phrase = _ALLERGY_FILLER.sub("", phrase)
             if phrase in _NO_ALLERGY:
                 continue
             if phrase in _SYNONYMS:

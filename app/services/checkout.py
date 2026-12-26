@@ -12,6 +12,7 @@ from app.errors import Refusal
 from app.models import CartItem, Confirmation, Order, OrderItem
 from app.schemas import PlaceOrderResult, PreviewResult
 from app.services.cart import OpenCart, delivery_times, describe, open_cart, save_limits
+from app.services.orders import status_of
 
 CONFIRMATION_LIFETIME = timedelta(minutes=10)
 
@@ -124,9 +125,7 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
         if confirmation.cart_version != cart.version:
             raise Refusal("cart_changed", "The cart changed after this preview. Preview again.")
         if confirmation.address != user.address:
-            raise Refusal(
-                "address_changed", "The address changed after this preview. Preview again."
-            )
+            raise Refusal("address_changed", "Your address changed. Preview again.")
         check_order(open_)
         reasons = _reasons(open_)
         if (open_.total, reasons) != (confirmation.total, confirmation.reasons):
@@ -183,7 +182,7 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
 def _placed(order: Order) -> PlaceOrderResult:
     return PlaceOrderResult(
         ok=True,
-        status="PLACED",
+        status=status_of(order, datetime.now(UTC)),
         order_id=order.id,
         total=order.total,
         eta_minutes=order.prep_minutes + order.travel_minutes,

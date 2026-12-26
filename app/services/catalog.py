@@ -23,16 +23,17 @@ SPICY, MILD = 3, 1
 
 # Words people type that describe no particular dish.
 _FILLER = set(
-    "a an and any dish e eat food for from good i in item me meal my nice of or order "
-    "please restaurant some something the to want with".split()
+    "a an and any breakfast dinner dish eat food for from good i in item light lunch me meal "
+    "my nice of or order please restaurant snack some something the to want with".split()
 )
+# Words that mean a filter, because no dish has them in its name.
+_FILTER_WORDS = {"spicy", "hot", "mild", "veg", "vegetarian", "jain"}
 
 
 def avoided_allergens(user: User, cart: Cart, extra: list[str] | None = None) -> set[str]:
     """Profile allergens plus this order's. An order can add to the profile, never remove."""
-    return (
-        set(user.allergens) | set(cart.exclude_allergens) | rules.normalise_allergens(extra or [])
-    )
+    extras = rules.normalise_allergens(extra or [])
+    return set(user.allergens) | set(cart.exclude_allergens) | extras
 
 
 def travel_minutes(user: User, restaurant: Restaurant) -> int:
@@ -75,10 +76,19 @@ def restaurant_fields(restaurant: Restaurant) -> dict[str, object]:
 
 
 def _matches(words: list[str], dish: Dish) -> bool:
-    """Every search word starts some word of the dish, restaurant or cuisine name."""
-    text = f"{dish.name} {dish.restaurant.name} {dish.restaurant.cuisine}"
-    names = rules.simplify(text).split()
-    return all(any(name.startswith(word) for name in names) for word in words)
+    """The words describe the dish ("chinese noodles") or name its restaurant ("spice house").
+
+    The two are never mixed, or "masala dosa" would find a Crab Masala at Dosa Cafe. One word
+    alone never means a restaurant, or "dosa" would find everything Dosa Cafe sells.
+    """
+
+    def all_in(text: str) -> bool:
+        names = rules.simplify(text).split()
+        return all(any(name.startswith(word) for name in names) for word in words)
+
+    return all_in(f"{dish.name} {dish.restaurant.cuisine}") or (
+        len(words) > 1 and all_in(dish.restaurant.name)
+    )
 
 
 async def search_restaurants(
@@ -97,14 +107,14 @@ async def search_restaurants(
     limit: int = 10,
 ) -> SearchResult:
     words = [w for w in rules.simplify(query or "").split() if w not in _FILLER]
-    # No dish is called "spicy", so those words become the filter they mean.
     if {"spicy", "hot"} & set(words) and min_spice is None:
         min_spice = SPICY
     if "mild" in words and max_spice is None:
         max_spice = MILD
     if {"veg", "vegetarian"} & set(words):
         veg = True
-    words = [w for w in words if w not in {"spicy", "hot", "mild", "veg", "vegetarian"}]
+    jain_only = "jain" in words
+    words = [w for w in words if w not in _FILTER_WORDS]
 
     async with transaction() as db:
         user, cart = await db.get_one(User, user_id), await db.get_one(Cart, user_id)
@@ -119,6 +129,8 @@ async def search_restaurants(
             .where(Restaurant.city == city, Restaurant.is_open)
             .order_by(Dish.rating.desc(), Dish.id)
         )
+        if jain_only:
+            statement = statement.where(Dish.jain_friendly)
         if veg:
             statement = statement.where(Dish.veg_type == "veg")
         if max_price is not None:

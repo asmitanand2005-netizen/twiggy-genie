@@ -173,10 +173,10 @@ async def add_to_cart(
 
         await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
         if quantities:
-            rows = [
-                {"user_id": user_id, "dish_id": d, "quantity": q} for d, q in quantities.items()
-            ]
-            await db.execute(insert(CartItem), rows)
+            await db.execute(
+                insert(CartItem),
+                [{"user_id": user_id, "dish_id": d, "quantity": q} for d, q in quantities.items()],
+            )
         cart.version += 1
         await db.flush()
         return describe(await open_cart(db, user_id))
