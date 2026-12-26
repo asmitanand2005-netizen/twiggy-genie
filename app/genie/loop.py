@@ -11,6 +11,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from app import rules
 from app.genie import gates, history, prompt, replies
 from app.genie import tools as mcp_tools
 from app.genie.model import Model, ModelUnavailable, ToolCall
@@ -38,9 +39,14 @@ class Turn:
         self.order: dict[str, Any] | None = None  # an order placed or looked up in this turn
         self.dishes: dict[str, dict[str, Any]] = {}  # every dish seen, by id
         self.amounts: set[int] = {20, 2000} | gates.numbers_in(message)
+        self.names: set[str] = set()  # dishes, places and cuisines that Genie may offer
         self.cap: int | None = None
+        self.changed = False  # did this turn use a tool that can change something?
         for old in past.messages:
-            self.amounts |= gates.numbers_in(old.text) if old.role == "user" else set()
+            if old.role == "user":
+                self.amounts |= gates.numbers_in(old.text)
+            else:
+                self.names.add(old.text)
             self.amounts |= set(old.data.get("amounts", []))
             self.dishes |= {d["dish_id"]: d for d in old.data.get("dishes", [])}
 
@@ -67,9 +73,12 @@ class Turn:
 
     def _remember(self, name: str, result: ToolResult) -> None:
         self.amounts |= replies.amounts_from(result.data)
+        self.names |= replies.names_from(result.data)
         self.dishes |= {d["dish_id"]: d for d in mcp_tools.dishes_in(result.data)}
         if result.ok and name in ("add_to_cart", "preview_order"):
             self.preview = result.data if name == "preview_order" else None
+        if name not in READS:
+            self.changed = True
         if name == "add_to_cart" and result.ok:
             self.answered.clear()
         if result.ok and "max_total" in result.data:
@@ -118,8 +127,10 @@ class Turn:
         profile = await users.get_profile(self.past.user_id)
         recent = await orders.list_orders(self.past.user_id, limit=3)
         self.cap = cart["max_total"]
+        self.names |= replies.names_from(cart)
         self.amounts |= replies.amounts_from(cart) | {profile.budget or 0}
         self.amounts |= {order.total for order in recent}
+        self.names |= {order.restaurant_name for order in recent}
 
         hidden = {"place_order"}
         asked_about_cancelling = self.past.pending == {"kind": "cancel"}
@@ -152,7 +163,9 @@ class Turn:
 
         # Only an order looked up in this turn may be called placed: an old one is no excuse.
         text, has_order = replies.tidy(answer.text), self.order is not None
-        if wrong := replies.problems(text, self.amounts, has_order):
+        # Genie may add the delivery fee to a price itself.
+        amounts = self.amounts | {amount + rules.DELIVERY_FEE for amount in self.amounts}
+        if wrong := replies.problems(text, amounts, has_order, self.names):
             messages += [
                 {"role": "assistant", "content": text},
                 {
@@ -162,7 +175,7 @@ class Turn:
                 },
             ]
             text = replies.tidy((await self.model.complete(messages)).text)
-            text = replies.without_problems(text, self.amounts, has_order)
+            text = replies.without_problems(text, amounts, has_order, self.names)
         yield self.say(text)
 
     async def _save_limits(self) -> AsyncIterator[Event]:
@@ -267,6 +280,11 @@ class Turn:
             return {"kind": "order", "confirmation_id": self.preview["confirmation_id"]}
         if text.rstrip().endswith("?") and "cancel" in text.lower():
             return {"kind": "cancel"}
+        # "Which address?" does not end the preview it asks about. But Genie's last message is no
+        # longer that preview, so only a yes that says "order" may answer it.
+        waiting = (self.past.pending or {}).get("confirmation_id")
+        if waiting and "?" in self.message and "?" not in text and not (self.changed or self.order):
+            return {"kind": "order", "confirmation_id": waiting, "say_order": True}
         return None
 
 
@@ -276,6 +294,7 @@ async def run(
     """The whole turn. `confirm` and `review` are the website's buttons."""
     yield {"type": "conversation", "conversation_id": past.conversation_id}
     waiting = (past.pending or {}).get("confirmation_id")
+    said_yes = gates.says_to_order if (past.pending or {}).get("say_order") else gates.is_yes
     turn = None
     reply: Event = {"type": "message", "text": "", "dishes": [], "preview": None, "order": None}
     try:
@@ -283,7 +302,7 @@ async def run(
             turn = Turn(past, tools, message)
             if confirm and confirm != waiting:
                 steps = turn.show_preview("That preview is out of date, so nothing was ordered.")
-            elif waiting and (confirm or (gates.is_yes(message) and past.up_to_date)):
+            elif waiting and (confirm or (said_yes(message) and past.up_to_date)):
                 steps = turn.approve(waiting)
             elif review:
                 steps = turn.show_preview()

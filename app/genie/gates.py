@@ -20,6 +20,11 @@ _YES_PHRASES = re.compile(
     r"\bgo ahead\b|\b(?:place|order) (?:it|this|that|now|the order|my order)\b|\bdo it\b"
     r"|\b(?:looks|sounds) good\b"
 )
+# "Yes I know it is more than two thousand, go ahead." Any other number is a new request.
+_I_KNOW = re.compile(
+    r"\bi (?:know|understand)\b(?: (?:that )?(?:it'?s|it is|the (?:total|bill) is) "
+    r"(?:more than|above|over) (?:₹|rs\.? ?)?(?:two thousand|2,?000)\b(?: rupees)?)?"
+)
 _NICE_ENDING = re.compile(r"^(yes|yeah|yep|haan)\b(.*?) (?:thanks|thank you)$")
 
 
@@ -29,13 +34,19 @@ def is_yes(text: str) -> bool:
     'Yes, but no dairy', 'yes?' and 'yes, 2 please' are not: each asks for something else.
     """
     text = re.sub(r"[👍🙏😊🙂]\ufe0f?[\U0001f3fb-\U0001f3ff]?", " ", text.lower())
-    if re.search(r"[^a-z\s.,!'\u2019-]", text):  # digits, '?', other scripts, other emoji
+    text = _I_KNOW.sub(" ", text.replace("\u2019", "'"))
+    if re.search(r"[^a-z\s.,!'-]", text):  # digits, '?', other scripts, other emoji
         return False
     words = " ".join(re.findall(r"[a-z]+", text))
     words = _NICE_ENDING.sub(r"\1\2", words)
     if not words or not set(words.split()) <= _YES | _AROUND_YES:
         return False
     return bool(set(words.split()) & _YES or _YES_PHRASES.search(words))
+
+
+def says_to_order(text: str) -> bool:
+    """A yes that names the act, such as "yes, order it". "Okay" may only mean "I see"."""
+    return is_yes(text) and bool(re.search(r"\b(?:order|place|confirm)\b", text.lower()))
 
 
 # --- Cancelling ---

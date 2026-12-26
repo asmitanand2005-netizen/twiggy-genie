@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Callable
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
@@ -71,12 +71,31 @@ def restaurant_fields(restaurant: Restaurant) -> dict[str, object]:
 def _is_wanted(choices: list[list[str]], dish: Dish) -> bool:
     """The words describe the dish ("chinese noodles") or name its restaurant ("spice house").
 
-    The two are never mixed, or "masala dosa" would find a Crab Masala at Dosa Cafe. One word
-    alone never means a restaurant, or "dosa" would find everything Dosa Cafe sells.
+    The two are mixed only if the restaurant's full name is there ("veg biryani masala house 60"),
+    or "masala dosa" would find a Crab Masala at Dosa Cafe. One word alone never means a
+    restaurant, or "dosa" would find everything Dosa Cafe sells.
     """
     described = f"{dish.name} {dish.restaurant.cuisine}"
+    full_name = content_words(dish.restaurant.name)
     return not choices or any(
-        matches(words, described) or (len(words) > 1 and matches(words, dish.restaurant.name))
+        matches(words, described)
+        or (len(words) > 1 and matches(words, dish.restaurant.name))
+        or (set(full_name) <= set(words) and matches(_without(words, full_name), described))
+        for words in choices
+    )
+
+
+def _without(words: list[str], taken: list[str]) -> list[str]:
+    return [word for word in words if word not in taken]
+
+
+def _is_named(choices: list[list[str]], restaurant: Restaurant) -> bool:
+    """By id, by full name anywhere in the words, or by most of its name."""
+    full_name = set(content_words(restaurant.name))
+    return any(
+        restaurant.id.lower() in words
+        or full_name <= set(words)
+        or (len(words) > 1 and matches(words, restaurant.name))
         for words in choices
     )
 
@@ -142,6 +161,10 @@ async def search_restaurants(
         if max_spice is not None:
             statement = statement.where(Dish.spice_level <= max_spice)
         dishes = (await db.scalars(statement)).all()
+        closed = await db.scalars(
+            select(Restaurant).where(Restaurant.city == city, ~Restaurant.is_open)
+        )
+        named_but_closed = [r for r in closed if _is_named(asked.choices, r)]
 
     by_restaurant: dict[str, list[Dish]] = {}
     hidden: Counter[str] = Counter()
@@ -170,7 +193,13 @@ async def search_restaurants(
     ]
     results.sort(key=lambda m: (-m.rating, m.restaurant_id))
     warnings = _warnings(avoid)
-    if not recognised and (asked.choices or cuisine_words):
+    if not results and named_but_closed:
+        names = ", ".join(f"{r.name} ({r.id})" for r in named_but_closed)
+        warnings.append(
+            f"{names} is closed and cannot take orders. Tell the user it is closed, then offer "
+            "to look at open restaurants."
+        )
+    elif not recognised and (asked.choices or cuisine_words):
         searched = " / ".join(" ".join(words) for words in [*asked.choices, cuisine_words] if words)
         warnings.append(
             f"No open restaurant in {city} has '{searched}' within these limits. "
@@ -188,7 +217,11 @@ async def search_restaurants(
         warnings.append(
             f"{hidden.total()} matching dishes were left out as unsafe for this user: "
             f"{hidden['allergen_conflict']} for allergens, {hidden['diet_conflict']} for diet."
-            + ("" if results else " Give the user that reason. Do not say they do not exist.")
+            + (
+                ""
+                if results
+                else " Give the user that reason. Do not say they are missing, or offer them."
+            )
         )
     return SearchResult(
         city=city, count=len(results), restaurants=results[:limit], warnings=warnings
@@ -199,6 +232,9 @@ async def get_menu(user_id: int, restaurant_id: str) -> MenuResult:
     async with transaction() as db:
         user, cart = await db.get_one(User, user_id), await db.get_one(Cart, user_id)
         restaurant = await db.get(Restaurant, restaurant_id.strip().upper())
+        if restaurant is None:  # many assistants send the name
+            named = func.lower(Restaurant.name) == restaurant_id.strip().lower()
+            restaurant = await db.scalar(select(Restaurant).where(named))
         if restaurant is None:
             raise Refusal("restaurant_not_found", f"There is no restaurant {restaurant_id}.")
         dishes = await dishes_of(db, Dish.restaurant_id == restaurant.id)

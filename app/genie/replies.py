@@ -25,6 +25,17 @@ _SENTENCE = re.compile(r"(?<=[.!?])(?=\s|[A-Z\"])|(?<=\n)")
 _NOTES = re.compile(
     r"\bthe user\b|\baccording to (?:the|my) (?:rules|instructions)\b", re.IGNORECASE
 )
+# The order button belongs to the site, and a typed yes works as well. ("Clear cart" is fine.)
+_BUTTONS = re.compile(
+    r"\b(?:cannot|can't|unable to) (?:directly )?place (?:the |your |an )?orders?\b"
+    r"|\b(?:tap|click|press|use)\b(?![^.!?\n]*\bclear\b)[^.!?\n]*\bbutton\b",
+    re.IGNORECASE,
+)
+# The dish or place in "would you like to try the Egg Roll", "how about Masala Dosa".
+_OFFER = re.compile(
+    r"\b(?:[Tt]ry(?:ing)?|[Hh]ow about|would you like)(?: (?:the|some|their|an?))* "
+    r"([A-Z][a-z]+(?: [A-Z][a-z]+)*)"
+)
 
 
 # Gemini sometimes copies a rule into its answer. Short ones could be ordinary sentences.
@@ -84,9 +95,37 @@ def amounts_from(data: Any) -> set[int]:
     return amounts_in(data) if isinstance(data, str) else set()
 
 
-def problems(text: str, known_amounts: set[int], has_order: bool) -> list[str]:
+def names_from(data: Any) -> set[str]:
+    """Names of dishes, restaurants and cuisines in a tool result, and its warnings.
+
+    Not the refusals: those name the dish that was refused.
+    """
+    if isinstance(data, dict):
+        found: set[str] = set()
+        for key, value in data.items():
+            if key in ("name", "restaurant_name", "cuisine") and value:
+                found.add(value)
+            elif key == "warnings":
+                found |= set(value)
+            else:
+                found |= names_from(value)
+        return found
+    return set().union(*map(names_from, data)) if isinstance(data, list) else set()
+
+
+def problems(
+    text: str, known_amounts: set[int], has_order: bool, known_names: set[str] | None = None
+) -> list[str]:
     """What is untrue in this reply, as far as code can tell."""
     found = []
+    if known_names is not None:
+        offered = dict.fromkeys(_OFFER.findall(text))
+        if unknown := [n for n in offered if not any(n in known for known in known_names)]:
+            found.append(
+                f"It offers {', '.join(unknown)}, which no tool returned as safe for this user."
+            )
+    if _BUTTONS.search(text):
+        found.append("Do not mention buttons, or that you cannot place orders.")
     if invented := sorted(amounts_in(text) - known_amounts):
         listed = ", ".join(f"₹{amount}" for amount in invented)
         found.append(f"{listed} did not come from any tool result.")
@@ -98,12 +137,14 @@ def problems(text: str, known_amounts: set[int], has_order: bool) -> list[str]:
     return found
 
 
-def without_problems(text: str, known_amounts: set[int], has_order: bool) -> str:
+def without_problems(
+    text: str, known_amounts: set[int], has_order: bool, known_names: set[str] | None = None
+) -> str:
     """The last resort: drop each sentence that is still untrue."""
     kept = [
         sentence
         for sentence in _SENTENCE.split(text)
-        if not problems(sentence, known_amounts, has_order)
+        if not problems(sentence, known_amounts, has_order, known_names)
     ]
     return "".join(kept).strip()
 

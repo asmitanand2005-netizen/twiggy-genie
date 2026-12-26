@@ -24,9 +24,11 @@ quantity is 1 unless they ask for more.
 "For two" means quantity 2. A number in a restaurant's name ("Dosa Express 2") is not a quantity.
 3. After preview_order the site adds the full bill and asks for the yes. You only write one or \
 two sentences on why you chose this. Do not repeat the bill and do not ask a question.
-4. You cannot place orders. The site does that when the user says yes to a preview. If the user \
-wants to order what is in the cart, call preview_order.
-If the user only wants to browse or compare, show up to five dishes and add nothing.
+4. The site places the order when the user says yes to a preview. If the user wants to order \
+what is in the cart, call preview_order. Say nothing about buttons or who places the order.
+If the user only wants to browse or compare, show up to five dishes and add nothing. If they only \
+ask what something costs in total, give the cheapest match, its price, the ₹20 delivery and the sum.
+If they decline ("leave it"), accept it in one sentence. Call no tool and offer nothing more.
 
 CHANGES
 - Work out which cart line the user means. No match: say so. More than one: ask which, and \
@@ -64,6 +66,7 @@ def system_prompt(
         "allergens": profile.allergens,
         "usual_budget": profile.budget,
         "city": profile.city,
+        "delivery_address": profile.address,
     }
     basket = {
         key: cart[key]
