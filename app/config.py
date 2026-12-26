@@ -3,6 +3,7 @@
 from functools import cached_property
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +11,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql://twiggy:twiggy@127.0.0.1:5440/twiggy"
-    public_url: str = "http://localhost:8000"
+    # Render sets RENDER_EXTERNAL_URL to the site's own address.
+    public_url: str = Field(
+        default="http://localhost:8000",
+        validation_alias=AliasChoices("PUBLIC_URL", "RENDER_EXTERNAL_URL"),
+    )
     allowed_origins: str = "http://localhost:6274,http://localhost:5173"
     sim_speed: float = 1.0
 

@@ -1,0 +1,27 @@
+# How Render builds and runs the site. Secrets are typed into Render, never written here.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: python
+    plan: free
+    region: singapore # next to the database
+    branch: main
+    autoDeployTrigger: checksPass # never deploy a commit whose tests failed
+    # Tables and data are updated in the build, so a failure keeps the old version running.
+    buildCommand: >-
+      uv sync --locked --no-dev &&
+      uv run --no-dev alembic upgrade head &&
+      uv run --no-dev python -m app.seed
+    startCommand: >-
+      uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # Called every few seconds. /ping skips the database, so that Neon can sleep.
+    healthCheckPath: /ping
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Render asks for it
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: UV_VERSION
+        value: 0.11.32
+      - key: FORWARDED_ALLOW_IPS # trust Render's proxy to say the visitor used https
+        value: "*"

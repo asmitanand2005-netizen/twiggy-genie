@@ -52,8 +52,15 @@ async def on_refusal(_: Request, error: Refusal) -> JSONResponse:
     )
 
 
+@app.get("/ping")
+async def ping() -> dict[str, str]:
+    """Is the app up? Skips the database, because this is called around the clock."""
+    return {"status": "ok"}
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
+    """Are the app and its database both up?"""
     async with transaction() as db:
         await db.execute(text("select 1"))
     return {"status": "ok"}

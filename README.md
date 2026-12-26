@@ -52,6 +52,18 @@ Some orders need a second yes: above ₹2,000, above the profile budget, or when
 allergen the restaurants do not record. The first `place_order` then answers
 `needs_second_confirmation` and orders nothing. Call `preview_order` again and confirm once more.
 
+## Deploy
+
+`render.yaml` describes the service for Render; the database is on Neon. Render asks for
+`DATABASE_URL` once. After that, every push to `main` whose tests pass is deployed. To undo a bad
+deploy, open the service's deploys in Render and roll back to the last good one.
+
+After each deploy, check the live site in under a minute:
+
+```
+uv run python -m scripts.smoke https://<your-site>
+```
+
 ## Tests
 
 ```
