@@ -136,6 +136,23 @@ def apply_limits(cart: Cart, new: set[str], max_total: int | None) -> None:
         cart.version += 1
 
 
+async def clear_cart(user_id: int) -> CartResult:
+    """Start over: no dishes and no limits for this order. Profile allergens are not touched.
+
+    Only the website offers this, as a button. No tool does, so an assistant can never drop a
+    limit that its user set.
+    """
+    async with transaction() as db:
+        cart = (await open_cart(db, user_id)).cart
+        await db.execute(delete(CartItem).where(CartItem.user_id == user_id))
+        cart.restaurant_id = None
+        cart.max_total = None
+        cart.exclude_allergens = []
+        cart.version += 1
+        await db.flush()
+        return describe(await open_cart(db, user_id))
+
+
 async def add_to_cart(
     user_id: int,
     dish_id: str,

@@ -45,6 +45,15 @@ def test_sign_up_log_in_and_log_out(twiggy):
     assert site.send("GET", "/me").status_code == 200, "other devices stay logged in"
 
 
+def test_the_default_address_follows_the_city(twiggy):
+    site = Site(twiggy.url, city="Mumbai")
+    me = site.send("GET", "/me").json()
+    moved = site.send("PUT", "/me", me | {"city": "Delhi"}).json()
+    assert moved["address"] == "City centre, Delhi"
+    moved = site.send("PUT", "/me", me | {"address": "12 MG Road"}).json()
+    assert moved["address"] == "12 MG Road"
+
+
 def test_login_does_not_say_which_part_was_wrong(twiggy):
     site = Site(twiggy.url)
     answers = []
@@ -111,6 +120,19 @@ def test_order_through_the_api(twiggy):
     assert other.send("POST", f"/orders/{order['order_id']}/cancel").status_code == 404
     cancelled = site.send("POST", f"/orders/{order['order_id']}/cancel").json()
     assert cancelled["status"] == "CANCELLED"
+
+
+def test_starting_over_clears_limits_but_not_the_profile(twiggy):
+    site = Site(twiggy.url, allergens=["egg"])
+    limits = {"dish_id": "D0001", "max_total": 400, "exclude_allergens": ["peanut"]}
+    site.send("POST", "/cart", limits)
+    preview = site.send("POST", "/orders/preview", {}).json()
+    cart = site.send("DELETE", "/cart").json()
+    assert (cart["items"], cart["max_total"], cart["exclude_allergens"]) == ([], None, [])
+    assert site.send("GET", "/me").json()["allergens"] == ["egg"]
+    site.send("POST", "/cart", {"dish_id": "D0001"})
+    reply = site.send("POST", "/orders", {"confirmation_id": preview["confirmation_id"]})
+    assert reply.json()["code"] == "cart_changed"
 
 
 def test_the_api_refuses_what_the_tools_refuse(twiggy):

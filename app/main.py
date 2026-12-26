@@ -1,12 +1,14 @@
-"""One FastAPI app: the REST API and the MCP server."""
+"""One FastAPI app: the REST API, Genie, the MCP server and the website."""
 
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import text
 
@@ -19,6 +21,7 @@ from app.mcp_server import mcp
 from app.schemas import RefusalResult
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per tool call is enough
 
 mcp_app = mcp.streamable_http_app(
     stateless_http=True,  # no session memory, so a restart never breaks a client
@@ -83,4 +86,26 @@ app.include_router(eval_api.router)
 app.include_router(auth.router)
 app.include_router(shop.router)
 app.include_router(chat.router)
+
+# The website, if it has been built (npm run build in web/). It is one page plus its assets.
+WEBSITE = Path(__file__).parent.parent / "web" / "dist"
+if WEBSITE.is_dir():
+    PAGE_HEADERS = {
+        "Cache-Control": "no-cache",  # so a new deploy is picked up; the assets are cached
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
+        "font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def website() -> FileResponse:
+        return FileResponse(WEBSITE / "index.html", headers=PAGE_HEADERS)
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        return FileResponse(WEBSITE / "favicon.svg")
+
+    app.mount("/assets", StaticFiles(directory=WEBSITE / "assets"))
+
 app.mount("/", mcp_app)  # serves /mcp. Last, because it catches every other path

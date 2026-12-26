@@ -233,7 +233,9 @@ def test_a_refused_swap_changes_nothing(twiggy, model):
 @pytest.mark.local
 def test_the_order_on_screen_is_remembered(chat, model):
     model.says(call("get_menu", restaurant_id="R019"), f"Try [{PANEER_2}] or [{PANEER}].")
-    shown = chat.send("what paneer do they have")["dishes"]
+    reply = chat.send("what paneer do they have")
+    assert reply["text"] == "Try Chilli Paneer (Regular) or Chilli Paneer (Large)."
+    shown = reply["dishes"]
     assert [d["dish_id"] for d in shown] == [PANEER_2, PANEER]
     model.says("Okay.")
     chat.send("the second one")

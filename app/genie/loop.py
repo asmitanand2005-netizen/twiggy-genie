@@ -234,7 +234,9 @@ class Turn:
     # --- The reply ---
 
     def say(self, text: str) -> Event:
-        text, ids = replies.take_dish_ids(text)
+        text, ids = replies.take_dish_ids(
+            text, {dish_id: dish["name"] for dish_id, dish in self.dishes.items()}
+        )
         if self.preview:
             text = replies.without_questions(text)
             text = f"{text}\n\n{replies.preview_text(self.preview)}".strip()

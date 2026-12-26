@@ -74,6 +74,11 @@ async def change_cart(user_id: CurrentUser, change: CartChange) -> CartResult:
     return await cart.add_to_cart(user_id, **change.model_dump())
 
 
+@router.delete("/cart")
+async def clear_cart(user_id: CurrentUser) -> CartResult:
+    return await cart.clear_cart(user_id)
+
+
 @router.post("/orders/preview")
 async def preview(user_id: CurrentUser, limits: PreviewInput) -> PreviewResult:
     return await checkout.preview_order(user_id, limits.max_total, limits.exclude_allergens)

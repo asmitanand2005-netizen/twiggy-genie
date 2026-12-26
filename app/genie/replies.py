@@ -15,10 +15,15 @@ _CLAIMS_ORDER = re.compile(
 )
 
 
-def take_dish_ids(text: str) -> tuple[str, list[str]]:
-    """'Try Masala Dosa [D0001]' -> ('Try Masala Dosa', ['D0001'])."""
+def take_dish_ids(text: str, names: dict[str, str]) -> tuple[str, list[str]]:
+    """'Try Masala Dosa [D0001]' -> ('Try Masala Dosa', ['D0001']).
+
+    An id whose dish is not named anywhere in the text is replaced by the name.
+    """
     ids = list(dict.fromkeys(_DISH_ID.findall(text)))
-    clean = _DISH_ID.sub("", text)
+    clean = _DISH_ID.sub(
+        lambda m: "" if names.get(m[1], "").lower() in text.lower() else f" {names[m[1]]}", text
+    )
     return re.sub(r"[ \t]+([,.;:!?])", r"\1", clean).strip(), ids
 
 

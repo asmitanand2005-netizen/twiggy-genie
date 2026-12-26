@@ -11,7 +11,9 @@ services:
     buildCommand: >-
       uv sync --locked --no-dev &&
       uv run --no-dev alembic upgrade head &&
-      uv run --no-dev python -m app.seed
+      uv run --no-dev python -m app.seed &&
+      npm --prefix web ci --include=dev &&
+      npm --prefix web run build
     startCommand: >-
       uv run --no-dev uvicorn app.main:app --host 0.0.0.0 --port $PORT
     # Called every few seconds. /ping skips the database, so that Neon can sleep.

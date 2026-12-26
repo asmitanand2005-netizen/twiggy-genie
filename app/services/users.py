@@ -88,7 +88,10 @@ def _set_profile(
     user.allergens = sorted(rules.normalise_allergens(allergens))
     user.budget = budget
     user.city = geo.normalise_city(city)
-    user.address = (address or "").strip() or f"City centre, {user.city}"
+    address = (address or "").strip()
+    if not address or address.startswith("City centre, "):  # the default must follow the city
+        address = f"City centre, {user.city}"
+    user.address = address
     # We have no map service, so delivery time is measured to the city centre.
     user.lat, user.lng = geo.CITY_CENTRES[user.city]
 
