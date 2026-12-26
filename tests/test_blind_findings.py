@@ -250,4 +250,12 @@ def test_a_copied_bill_is_removed():
         "Your order from Tadka Cafe 73:\n- 1 × Jeera Rice, ₹272\nTotal ₹292"
     )
     assert replies.without_bill(copied) == "Now three portions."
+    assert replies.without_bill("Milder now.\n\nYour updated order from A:\n- x") == "Milder now."
     assert replies.without_bill("Two dosas. Total ₹704.") == "Two dosas. Total ₹704."
+
+
+def test_a_dish_may_be_added_with_the_name_of_its_restaurant(twiggy):
+    user = twiggy.user()
+    assert user.call("add_to_cart", dish_id="D0001", restaurant_id="Chaat Hub 1").data["ok"]
+    reply = user.call("add_to_cart", dish_id="D0001", restaurant_id="Royal Co 19")
+    assert not reply.data["ok"]

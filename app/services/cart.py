@@ -189,7 +189,10 @@ async def add_to_cart(
             del quantities[dish_id]
         else:
             dish = await _sellable_dish(db, dish_id, open_)
-            if restaurant_id and dish.restaurant_id != restaurant_id.strip().upper():
+            if restaurant_id and restaurant_id.strip().lower() not in (
+                dish.restaurant_id.lower(),
+                dish.restaurant.name.lower(),
+            ):
                 raise Refusal(
                     "dish_not_found",
                     f"{dish_id} is not sold by {restaurant_id} but by {dish.restaurant_id}.",

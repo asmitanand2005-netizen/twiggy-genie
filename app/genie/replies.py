@@ -162,7 +162,7 @@ _BILL = re.compile(
 
 def without_bill(text: str) -> str:
     """The model sometimes copies the bill from an earlier reply. Code writes the real one."""
-    return _BILL.sub("", text.partition("Your order from")[0]).strip()
+    return _BILL.sub("", re.split(r"Your (?:\w+ )?order from", text)[0]).strip()
 
 
 def preview_text(preview: dict[str, Any]) -> str:
