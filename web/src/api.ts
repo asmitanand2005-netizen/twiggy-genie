@@ -118,7 +118,12 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path: string, method: string, body?: unknown): Promise<Response> {
+async function send(
+  path: string,
+  method: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -128,6 +133,7 @@ async function send(path: string, method: string, body?: unknown): Promise<Respo
     reply = await fetch(`/api${path}`, {
       method,
       headers,
+      signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -149,6 +155,28 @@ export async function call<T>(path: string, method = "GET", body?: unknown): Pro
   return (await send(path, method, body)).json();
 }
 
+/** Reads a stream of server-sent events, one JSON object each, until it ends or drops. */
+async function readEvents<T>(reply: Response, onEvent: (event: T) => void): Promise<void> {
+  const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let waiting = "";
+  for (;;) {
+    const { value, done } = await reader.read().catch(() => ({ value: "", done: true }));
+    if (done) return;
+    const parts = (waiting + value).split("\n\n");
+    waiting = parts.pop()!; // the last part may be cut off in the middle
+    for (const part of parts) onEvent(JSON.parse(part.slice("data: ".length)) as T);
+  }
+}
+
+/** The server sends the order now, and again whenever its status changes. */
+export async function followOrder(
+  id: string,
+  onChange: (order: Order) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  await readEvents(await send(`/orders/${id}/events`, "GET", undefined, signal), onChange);
+}
+
 /** One chat turn. Calls onEvent as each server-sent event arrives. */
 export async function chat(
   body: {
@@ -161,19 +189,10 @@ export async function chat(
   onEvent: (event: ChatEvent) => void,
 ): Promise<void> {
   const reply = await send("/chat", "POST", body);
-  const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
-  let waiting = "";
   let finished = false;
-  for (;;) {
-    const { value, done } = await reader.read().catch(() => ({ value: "", done: true }));
-    if (done) break;
-    const parts = (waiting + value).split("\n\n");
-    waiting = parts.pop()!; // the last part may be cut off in the middle
-    for (const part of parts) {
-      const event = JSON.parse(part.slice("data: ".length)) as ChatEvent;
-      finished ||= event.type === "message";
-      onEvent(event);
-    }
-  }
+  await readEvents<ChatEvent>(reply, (event) => {
+    finished ||= event.type === "message";
+    onEvent(event);
+  });
   if (!finished) throw new ApiError("The connection dropped. Check your cart, then ask again.", 0);
 }

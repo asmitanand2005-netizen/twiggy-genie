@@ -12,6 +12,8 @@ export default function Account(props: {
   const [problem, setProblem] = useState("");
   const [copied, setCopied] = useState("");
 
+  const isGuest = props.profile.email.endsWith("@eval.invalid");
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setNote("");
@@ -34,7 +36,9 @@ export default function Account(props: {
   return (
     <div className="page">
       <h1>Account</h1>
-      <p className="quiet">{props.profile.email}</p>
+      <p className="quiet">
+        {isGuest ? "You're a guest. Logging out ends this visit for good." : props.profile.email}
+      </p>
       <form onSubmit={save} className="stack">
         <ProfileFields value={value} onChange={setValue} />
         {note && <p role="status">{note}</p>}

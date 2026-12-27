@@ -1,6 +1,8 @@
 """Orders after they are placed: status, tracking and cancelling."""
 
+import asyncio
 import math
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -14,6 +16,8 @@ from app.schemas import OrderLine, OrderResult
 
 ACCEPTED_AFTER = 1
 PREPARING_AFTER = 2
+FINISHED = ("DELIVERED", "CANCELLED")
+LOOK_EVERY = 3  # seconds, while someone is watching an order
 
 
 def minutes_since_placed(order: Order, now: datetime) -> float:
@@ -44,6 +48,19 @@ def can_cancel(order: Order, now: datetime) -> bool:
 async def track_order(user_id: int, order_id: str) -> OrderResult:
     async with transaction() as db:
         return await describe(db, await _own_order(db, user_id, order_id))
+
+
+async def follow(user_id: int, order_id: str) -> AsyncIterator[OrderResult]:
+    """The order now, then again after every change, until it is delivered or cancelled."""
+    shown = None
+    while True:
+        order = await track_order(user_id, order_id)
+        if (order.status, order.minutes_left) != shown:
+            shown = (order.status, order.minutes_left)
+            yield order
+        if order.status in FINISHED:
+            return
+        await asyncio.sleep(LOOK_EVERY)
 
 
 async def list_orders(user_id: int, limit: int = 20) -> list[OrderResult]:

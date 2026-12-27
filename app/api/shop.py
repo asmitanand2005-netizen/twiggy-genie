@@ -1,8 +1,10 @@
 """Restaurants, cart and orders for the website. The same service functions as the MCP tools."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.auth import CurrentUser
@@ -114,6 +116,19 @@ async def list_orders(user_id: CurrentUser) -> list[OrderResult]:
 @router.get("/orders/{order_id}")
 async def track(user_id: CurrentUser, order_id: str) -> OrderResult:
     return await orders.track_order(user_id, order_id)
+
+
+@router.get("/orders/{order_id}/events")
+async def follow(user_id: CurrentUser, order_id: str) -> StreamingResponse:
+    """Server-sent events: the site pushes each change of status into the chat."""
+    await orders.track_order(user_id, order_id)  # a wrong id is a normal error, not a stream
+
+    async def stream() -> AsyncIterator[str]:
+        async for order in orders.follow(user_id, order_id):
+            yield f"data: {order.model_dump_json()}\n\n"
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
 
 @router.post("/orders/{order_id}/cancel")

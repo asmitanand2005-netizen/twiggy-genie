@@ -16,7 +16,7 @@ from app.genie import gates, history, prompt, replies, steps
 from app.genie import tools as mcp_tools
 from app.genie.model import Model, ModelUnavailable, ToolCall
 from app.genie.tools import Toolbox, ToolResult, open_toolbox
-from app.services import orders, users, weather
+from app.services import orders, users, usual, weather
 
 log = logging.getLogger("twiggy.genie")
 
@@ -134,6 +134,7 @@ class Turn:
         cart = (await self.tools.call("view_cart", {})).data
         profile = await users.get_profile(self.past.user_id)
         recent = await orders.list_orders(self.past.user_id, limit=3)
+        habit = await usual.find(self.past.user_id)
         self.cap = cart["max_total"]
         self.names |= replies.names_from(cart)
         self.amounts |= replies.amounts_from(cart) | {profile.budget or 0}
@@ -148,8 +149,12 @@ class Turn:
             hidden.add("cancel_order")
         offered = self.tools.for_model(hidden)
 
+        if habit:
+            self.names |= replies.names_from(habit.model_dump())
+            self.amounts |= replies.amounts_from(habit.model_dump())
+
         now = weather.last_known(profile.city)
-        system = prompt.system_prompt(profile, cart, recent, now, notes)
+        system = prompt.system_prompt(profile, cart, recent, habit, now, notes)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
             *history.for_model(self.past.messages),
@@ -251,6 +256,8 @@ class Turn:
             problem = "Not available: the user's latest message did not ask for this."
         elif call.name in READS and key in self.answered:
             problem = "You already have this answer above. Change the search, or reply now."
+        elif call.arguments.get("max_total") is not None and not self._user_gave_a_figure():
+            problem = "The user gave no spending cap, so do not set one. Call again without it."
         elif self._raises_cap(call.arguments):
             problem = (
                 "Only the user can raise their spending cap. State the exact new total and ask, "
@@ -281,6 +288,12 @@ class Turn:
                 yield {"type": "result", "content": content}
             else:
                 yield event
+
+    def _user_gave_a_figure(self) -> bool:
+        said = [m.text for m in self.past.messages if m.role == "user"]
+        return "budget" in self.message.lower() or any(
+            gates.names_an_amount(text) for text in [*said, self.message]
+        )
 
     def _raises_cap(self, arguments: dict[str, Any]) -> bool:
         wanted = arguments.get("max_total")

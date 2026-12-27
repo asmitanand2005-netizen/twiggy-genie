@@ -159,8 +159,6 @@ async def search_restaurants(
             statement = statement.where(Dish.jain_friendly)
         if veg_type:
             statement = statement.where(Dish.veg_type == veg_type)
-        if max_price is not None:
-            statement = statement.where(Dish.price <= max_price)
         if min_rating is not None:
             statement = statement.where(Restaurant.rating >= min_rating)
         if min_spice is not None:
@@ -175,6 +173,7 @@ async def search_restaurants(
 
     by_restaurant: dict[str, list[Dish]] = {}
     hidden: Counter[str] = Counter()
+    too_dear: list[Dish] = []
     recognised = False
     for dish in dishes:
         if not matches(cuisine_words, dish.restaurant.cuisine):
@@ -185,11 +184,16 @@ async def search_restaurants(
         eta = dish.prep_minutes + travel_minutes(user, dish.restaurant)
         if max_eta_minutes is not None and eta > max_eta_minutes:
             continue
+        over_price = max_price is not None and dish.price > max_price
         if problem := rules.why_unsafe(dish, diet, avoid):
-            hidden[problem[0]] += 1
+            hidden[problem[0]] += not over_price
+            continue
+        if over_price:
+            too_dear.append(dish)
             continue
         by_restaurant.setdefault(dish.restaurant_id, []).append(dish)
 
+    nearest = min(too_dear, key=lambda dish: dish.price, default=None)
     results = [
         RestaurantMatch(
             **restaurant_fields(found[0].restaurant),
@@ -218,9 +222,14 @@ async def search_restaurants(
                 f"Restaurants with a similar name: {', '.join(sorted(named))}. "
                 "Ask the user before using one."
             )
-    elif not results and not hidden:
+    elif not results and not hidden.total() and nearest:
+        warnings.append(
+            f"Nothing safe costs ₹{max_price} or less. The cheapest that fits the rest is "
+            "nearest_above_price. Tell the user its price. Add it only if they agree."
+        )
+    elif not results and not hidden.total():
         warnings.append("Nothing matches. Tell the user, and offer to relax one of their limits.")
-    if hidden:
+    if hidden.total():
         warnings.append(
             f"{hidden.total()} matching dishes were left out as unsafe for this user: "
             f"{hidden['allergen_conflict']} for allergens, {hidden['diet_conflict']} for diet."
@@ -234,6 +243,7 @@ async def search_restaurants(
         city=city,
         count=len(results),
         restaurants=results[:limit],
+        nearest_above_price=dish_info(nearest, user) if nearest and not results else None,
         closed_restaurants=[] if results else [r.name for r in named_but_closed],
         warnings=warnings,
     )

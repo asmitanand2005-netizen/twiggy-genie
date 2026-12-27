@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.schemas import Ideas, Weather
-from app.services import catalog, users, weather
+from app.services import catalog, users, usual, weather
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 SHOWN = 3
@@ -61,7 +61,8 @@ async def suggest(user_id: int) -> Ideas:
     city = (await users.get_profile(user_id)).city
     now = await weather.now_in(city)
     wanted = [*(for_weather(now) if now else []), *for_hour(datetime.now(INDIA).hour), *ALWAYS]
-    good: list[str] = []
+    habit = await usual.find(user_id)
+    good = [f"My usual from {habit.restaurant_name}"] if habit else []
     for text, filters in wanted:
         if len(good) < SHOWN:
             found = await catalog.search_restaurants(user_id, **filters, limit=1)

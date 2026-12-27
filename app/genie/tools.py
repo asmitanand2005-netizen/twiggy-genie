@@ -79,6 +79,7 @@ _DISH_KEYS = ("dish_id", "name", "price", "spice_level", "eta_minutes", "rating"
 
 def for_model(data: dict[str, Any]) -> dict[str, Any]:
     if "restaurants" in data:
+        near = data.get("nearest_above_price")
         return {
             "city": data["city"],
             "count": data["count"],
@@ -93,6 +94,7 @@ def for_model(data: dict[str, Any]) -> dict[str, Any]:
                 }
                 for r in data["restaurants"]
             ],
+            "nearest_above_price": near and _short(near) | {"restaurant": near["restaurant_name"]},
             "warnings": data["warnings"],
         }
     if "dishes" in data:
@@ -121,4 +123,5 @@ def dishes_in(data: dict[str, Any]) -> list[dict[str, Any]]:
         *(d for r in data.get("restaurants", []) for d in r["top_dishes"]),
         *data.get("dishes", []),
         *data.get("alternatives", []),
+        *([data["nearest_above_price"]] if data.get("nearest_above_price") else []),
     ]

@@ -48,13 +48,15 @@ def fits_diet(dish: Dish, diet: str) -> bool:
 RECORDED_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
 
 _ALLERGEN_WORDS = {
-    "dairy": "milk lactose casein whey cheese paneer butter ghee curd yogurt yoghurt cream",
-    "gluten": "wheat maida atta barley rye semolina rava celiac coeliac",
+    "dairy": "milk lactose casein whey cheese paneer butter ghee curd yogurt yoghurt cream "
+    "doodh dudh dahi malai makhan khoya mawa",
+    "gluten": "wheat maida atta barley rye semolina rava celiac coeliac gehu gehun",
     "soy": "soya soybean tofu",
-    "peanut": "groundnut moongphali mungfali moongfali",
-    "tree_nut": "treenut almond cashew cashewnut walnut pistachio pista hazelnut pecan kaju badam",
-    "egg": "anda",
-    "shellfish": "prawn shrimp crab lobster crustacean mollusc mollusk",
+    "peanut": "groundnut moongphali mungfali moongfali mungphali singdana",
+    "tree_nut": "treenut almond cashew cashewnut walnut pistachio pista hazelnut pecan "
+    "kaju badam akhrot",
+    "egg": "anda ande",
+    "shellfish": "prawn jhinga shrimp crab lobster crustacean mollusc mollusk",
 }
 _SYNONYMS = {word: {name} for name, words in _ALLERGEN_WORDS.items() for word in words.split()}
 _SYNONYMS |= {name.replace("_", " "): {name} for name in RECORDED_ALLERGENS}
@@ -65,6 +67,8 @@ _SYNONYMS |= {
     "nut": {"peanut", "tree_nut"},  # someone who says "nuts" may mean either
     "fish": {"fish"},
     "fishe": {"fish"},  # "fishes" after simplify()
+    "machli": {"fish"},
+    "machhli": {"fish"},
     "shell fish": {"shellfish"},
     "seafood": {"shellfish", "fish"},
     "sea food": {"shellfish", "fish"},

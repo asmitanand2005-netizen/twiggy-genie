@@ -10,13 +10,10 @@ export default function Welcome({ onLogIn }: { onLogIn: () => void }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const enter = async (path: string, body: object) => {
     setBusy(true);
     setProblem("");
     try {
-      const body = isNew ? { email, password, ...toBody(profile) } : { email, password };
-      const path = isNew ? "/auth/signup" : "/auth/login";
       setToken((await call<{ token: string }>(path, "POST", body)).token);
       onLogIn();
     } catch (error) {
@@ -24,6 +21,16 @@ export default function Welcome({ onLogIn }: { onLogIn: () => void }) {
       setBusy(false);
     }
   };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (isNew) enter("/auth/signup", { email, password, ...toBody(profile) });
+    else enter("/auth/login", { email, password });
+  };
+
+  // A fresh guest each time, from the same endpoint the automated tests use.
+  const lookAround = () =>
+    enter("/eval/token", { diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
 
   return (
     <div className="welcome">
@@ -39,6 +46,15 @@ export default function Welcome({ onLogIn }: { onLogIn: () => void }) {
           <li>chicken biryani for two</li>
           <li>make it two, and less spicy</li>
         </ul>
+        <div className="guest">
+          <button type="button" onClick={lookAround} disabled={busy}>
+            Try it without an account
+          </button>
+          <p>
+            You'll be a vegetarian in Bengaluru with a peanut allergy. Change that any time on the
+            Account page. Logging out ends the visit for good.
+          </p>
+        </div>
       </section>
       <form onSubmit={submit}>
         <h2>{isNew ? "Create your account" : "Welcome back"}</h2>

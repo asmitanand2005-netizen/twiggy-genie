@@ -6,15 +6,31 @@ from app import rules
 from app.errors import Refusal
 from app.services import query
 
+# --- Hindi script ---
+
+# The few words that decide safety. The rest of the message is the model's to read.
+_HINDI = {
+    "मूंगफली": "moongfali", "मूँगफली": "moongfali", "दूध": "doodh", "दही": "dahi", "अंडा": "anda",
+    "अंडे": "ande", "अण्डा": "anda", "झींगा": "jhinga", "मछली": "machli", "काजू": "kaju",
+    "बादाम": "badam", "एलर्जी": "allergy", "बिना": "bina", "नहीं": "nahi", "नही": "nahi",
+    "मत": "mat", "से": "se", "के": "ke", "अंदर": "andar", "तक": "tak", "कम": "kam",
+    "हाँ": "haan", "हां": "haan", "जी": "ji",
+}  # fmt: skip
+
+
+def in_latin_script(text: str) -> str:
+    return re.sub(r"[\u0900-\u0963]+", lambda word: _HINDI.get(word[0], word[0]), text)
+
+
 # --- A clear yes ---
 
 _YES = set(
     "yes yeah yep yup yess yea ok okay sure confirm confirmed approve approved proceed haan han ji "
-    "theek thik".split()
+    "bilkul theek thik".split()
 )
 _AROUND_YES = set(
     "please go ahead do it that this place the my order now and with looks sounds good hai kar "
-    "karo kardo".split()
+    "karo kardo bhai yaar".split()
 )
 _YES_PHRASES = re.compile(
     r"\bgo ahead\b|\b(?:place|order) (?:it|this|that|now|the order|my order)\b|\bdo it\b"
@@ -33,6 +49,7 @@ def is_yes(text: str) -> bool:
 
     'Yes, but no dairy', 'yes?' and 'yes, 2 please' are not: each asks for something else.
     """
+    text = in_latin_script(text)
     text = re.sub(r"[👍🙏😊🙂]\ufe0f?[\U0001f3fb-\U0001f3ff]?", " ", text.lower())
     text = _I_KNOW.sub(" ", text.replace("\u2019", "'"))
     if re.search(r"[^a-z\s.,!'-]", text):  # digits, '?', other scripts, other emoji
@@ -67,6 +84,7 @@ def asks_to_cancel(text: str) -> bool:
 _KNOWN = rules.RECORDED_ALLERGENS | {"fish", "sesame", "mustard"}
 # After a plain "no ..." only these count, or "no paneer" would rule out all dairy.
 _AFTER_NO = {
+    "doodh", "dudh", "moongfali", "moongphali", "mungfali", "anda", "ande", "jhinga", "machli",
     "dairy", "milk", "lactose", "gluten", "wheat", "soy", "soya", "peanut", "groundnut", "nut",
     "tree nut", "egg", "shellfish", "shell fish", "prawn", "shrimp", "fish", "seafood", "sesame",
     "mustard",
@@ -89,8 +107,15 @@ _BEFORE_ALLERGY = re.compile(
     r"([^.!?;:\n]+?)[ -](?:se )?(?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\b"
 )
 _WITHOUT = re.compile(
-    r"\b(?:no|without|avoid|skip|nor|(?:can'?t|cannot|can not|don'?t|do not) (?:eat|have|take)) "
+    r"\b(?:no|without|avoid|skip|hold|nor"
+    r"|(?:can'?t|cannot|can not|don'?t|do not) (?:eat|have|take|tolerate|digest)) "
     r"((?:(?!\b(?:no|without|avoid|skip|nor|but)\b)[^.!?;:\n])+)"
+)
+# "bina moongfali", "doodh nahi", "anda mat dalna", and "peanuts give me hives".
+_HINGLISH_NO = re.compile(r"\bbina ([a-z]+)|\b([a-z]+) (?:nahi|nahin|mat|ke bina)\b")
+_REACTION = re.compile(
+    r"\b((?:tree )?[a-z]+) (?:gives?|makes?) me "
+    r"(?:hives|(?:a |an )?(?:rash|rashes|reaction)|sick|ill)"
 )
 _FREE = re.compile(r"\b((?:tree |shell )?[a-z]+)[ -]free\b")
 _LIST = re.compile(r"(,\s*and\b|,\s*or\b|,|/|&|\band\b|\bor\b)")
@@ -103,7 +128,7 @@ _LIST_ENDS = re.compile(
 
 def allergens_in(text: str) -> list[str]:
     """Allergens the user asks to avoid: 'allergic to peanuts and sesame', 'no milk today'."""
-    text = text.lower().replace("\u2019", "'")
+    text = in_latin_script(text).lower().replace("\u2019", "'")
     text = _NOT_ALLERGIC.sub(" ", text)
     found: set[str] = set()
 
@@ -135,9 +160,13 @@ def allergens_in(text: str) -> list[str]:
             elif not is_list:
                 break  # "no onion, egg curry": the egg is wanted
 
-    for match in _FREE.finditer(text):
-        if rules.simplify(match[1]) in _AFTER_NO:
-            found |= _read(match[1])
+    for pattern in (_FREE, _HINGLISH_NO, _REACTION):
+        for match in pattern.finditer(text):
+            word = match[match.lastindex]
+            if rules.simplify(word) in _AFTER_NO:
+                found |= _read(word)
+    if re.search(r"(?<!not )(?<!non )(?<!non-)\bvegan\b", text):
+        found |= {"dairy", "egg"}
     if re.search(r"\bco?eliac\b", text):
         found.add("gluten")
     return sorted(found)
@@ -184,7 +213,7 @@ _IS = (
     r"(?:,? who)?(?:,? (?:and|&) (?:i|me|myself))?(?: is|'s| are| eats?)"
     r"(?: (?:an?|only|pure|purely|strict|strictly|also|both|all|too|fully|completely|actually))*"
 )
-_DIET = r"(jain|veg|vegetarian|eggetarian)s?\b"
+_DIET = r"(jain|vegan|veg|vegetarian|eggetarian)s?\b"
 _GUEST_DIETS = [
     re.compile(rf"\b((?:my |our )?{_RELATION})(?: [a-z]+)?{_IS} {_DIET}"),  # my friend Riya is jain
     re.compile(rf"\b({_COUNT}(?: people)? of (?:us|them)){_IS} {_DIET}"),  # one of us is veg
@@ -218,7 +247,7 @@ def guest_diets_in(text: str) -> dict[str, str]:
     return {person: _FULL_DIET.get(diet, diet) for person, diet in found.items()}
 
 
-_FULL_DIET = {"vegetarian": "veg"}
+_FULL_DIET = {"vegetarian": "veg", "vegan": "veg"}  # vegan also saves no dairy, no egg
 
 
 # --- Spending caps ---
@@ -230,12 +259,18 @@ _LIFTED = re.compile(r"\b(?:doesn'?t|does not|don'?t|do not|needn'?t|not|forget|
 
 def cap_in(text: str) -> int | None:
     """The most the user will pay for the whole order, if the message says so."""
-    text = text.lower().replace("\u2019", "'")
-    match = query.PRICE_LIMIT.search(text)
+    text = in_latin_script(text).lower().replace("\u2019", "'")
+    match = query.PRICE_LIMIT.search(text) or query.PRICE_LIMIT_AFTER.search(text)
     if not match or _PER_ITEM.match(text, match.end()) or _LIFTED.search(text[: match.start()]):
         return None
     cap = query.whole_number(match[1])
     return cap if SMALLEST_CAP <= cap <= LARGEST_CAP else None
+
+
+def names_an_amount(text: str) -> bool:
+    """Is there a figure in it, in digits or in words? Then a cap may come from this message."""
+    in_words = re.search(r"\b(?:hundred|thousand|grand|sau|hazaa?r)\b", text.lower())
+    return bool(in_words) or max(numbers_in(text), default=0) >= SMALLEST_CAP
 
 
 def numbers_in(text: str) -> set[int]:

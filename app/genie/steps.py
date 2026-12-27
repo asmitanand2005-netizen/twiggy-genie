@@ -30,7 +30,10 @@ def describe(name: str, arguments: dict[str, Any], data: dict[str, Any]) -> tupl
 
 def _done(name: str, arguments: dict[str, Any], data: dict[str, Any]) -> str:
     if name == "search_restaurants":
-        return f"{_search(arguments, data['city'])}: {_count(data['count'], 'restaurant')}"
+        near = data.get("nearest_above_price")
+        nearest = f". The cheapest is {near['name']}, ₹{near['price']}" if near else ""
+        found = _count(data["count"], "restaurant")
+        return f"{_search(arguments, data['city'])}: {found}{nearest}"
     if name == "get_menu":
         hidden = data["hidden_dish_count"]
         left_out = f", {hidden} left out for your diet or allergies" if hidden else ""

@@ -46,6 +46,9 @@ class SearchResult(BaseModel):
     closed_restaurants: list[str] = Field(
         default=[], description="Named in the query, but closed now, so they cannot take orders"
     )
+    nearest_above_price: DishInfo | None = Field(
+        default=None, description="Only if nothing is cheap enough: the cheapest that fits the rest"
+    )
     warnings: list[str]
 
 
@@ -133,6 +136,14 @@ class OrderResult(BaseModel):
     placed_at: datetime
     minutes_left: int
     can_cancel: bool
+
+
+class Usual(BaseModel):
+    """The basket this user has ordered most often."""
+
+    restaurant_name: str
+    items: list[OrderLine]
+    times: int
 
 
 class Profile(BaseModel):

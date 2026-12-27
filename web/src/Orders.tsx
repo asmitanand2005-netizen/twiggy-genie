@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { call, type Order } from "./api";
+import { call, followOrder, type Order } from "./api";
 
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const NAMES: Record<string, string> = {
@@ -31,20 +31,27 @@ export function Progress({ order }: { order: Order }) {
   );
 }
 
-/** One order inside the chat. It keeps itself up to date until the order is finished. */
+/** One order inside the chat. The server pushes each change until the order is finished. */
 export function LiveOrder({ id }: { id: string }) {
   const [order, setOrder] = useState<Order | null>(null);
   const finished = order?.status === "DELIVERED" || order?.status === "CANCELLED";
 
   useEffect(() => {
     if (finished) return;
-    const refresh = () =>
-      call<Order>(`/orders/${id}`)
-        .then(setOrder)
-        .catch(() => {}); // the receipt above is still true, so try again next time
-    refresh();
-    const timer = setInterval(refresh, 20_000);
-    return () => clearInterval(timer);
+    const leaving = new AbortController();
+    let timer: number | undefined;
+    const follow = () =>
+      followOrder(id, setOrder, leaving.signal)
+        .catch(() => {}) // the receipt above is still true
+        .finally(() => {
+          // The connection dropped. Connect again, unless the user has left this page.
+          if (!leaving.signal.aborted) timer = window.setTimeout(follow, 5_000);
+        });
+    follow();
+    return () => {
+      leaving.abort();
+      clearTimeout(timer);
+    };
   }, [id, finished]);
 
   return order && <div className="live-order"><Progress order={order} /></div>;
