@@ -67,6 +67,12 @@ class CartLine(BaseModel):
     spice_level: int
 
 
+class Guest(BaseModel):
+    person: str
+    diet: str
+    allergens: list[str]
+
+
 class CartResult(BaseModel):
     ok: Literal[True] = True
     restaurant_id: str | None
@@ -78,6 +84,12 @@ class CartResult(BaseModel):
     eta_minutes: int | None
     max_total: int | None = Field(description="Spending cap for this order, if one was set")
     exclude_allergens: list[str] = Field(description="Extra allergens to avoid in this order")
+    guests: list[Guest] = Field(
+        description="The other people eating. Every dish must be safe for all of them"
+    )
+    share_per_person: int | None = Field(
+        description="The total split equally between the user and the guests, rounded up"
+    )
     warnings: list[str]
 
 
@@ -130,6 +142,16 @@ class Profile(BaseModel):
     budget: int | None
     city: str
     address: str
+
+
+class Weather(BaseModel):
+    sky: str = Field(description="clear, cloudy, foggy, rainy or stormy")
+    celsius: int
+
+
+class Ideas(BaseModel):
+    weather: Weather | None
+    ideas: list[str]
 
 
 class RefusalResult(BaseModel):

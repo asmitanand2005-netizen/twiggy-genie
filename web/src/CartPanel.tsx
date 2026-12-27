@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type Cart, call } from "./api";
+import Group from "./Group";
 
 export default function CartPanel(props: {
   cart: Cart | null;
@@ -24,7 +25,7 @@ export default function CartPanel(props: {
   };
   const setQuantity = (dish_id: string, quantity: number) =>
     change("POST", { dish_id, quantity, mode: "set" });
-  const hasLimits = !!cart?.max_total || !!cart?.exclude_allergens.length;
+  const hasLimits = !!cart?.max_total || !!cart?.exclude_allergens.length || !!cart?.guests.length;
 
   return (
     <aside className={props.open ? "cart open" : "cart"} aria-label="Cart">
@@ -72,6 +73,7 @@ export default function CartPanel(props: {
           <p className="quiet">Arrives in about {cart.eta_minutes} minutes</p>
         </>
       )}
+      {cart && <Group cart={cart} onCart={props.onCart} />}
       {cart?.max_total && <p className="quiet">Limit for this order: ₹{cart.max_total}</p>}
       {!!cart?.exclude_allergens.length && (
         <p className="quiet">

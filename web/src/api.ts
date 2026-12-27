@@ -40,6 +40,8 @@ export type Cart = {
   eta_minutes: number | null;
   max_total: number | null;
   exclude_allergens: string[];
+  guests: { person: string; diet: string; allergens: string[] }[];
+  share_per_person: number | null;
   warnings: string[];
 };
 
@@ -59,6 +61,11 @@ export type Order = {
   placed_at: string;
   minutes_left: number;
   can_cancel: boolean;
+};
+
+export type Ideas = {
+  weather: { sky: string; celsius: number } | null;
+  ideas: string[];
 };
 
 export type Profile = {

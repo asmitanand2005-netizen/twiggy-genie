@@ -39,8 +39,8 @@ export function LiveOrder({ id }: { id: string }) {
   useEffect(() => {
     if (finished) return;
     const refresh = () =>
-      call<Order[]>("/orders")
-        .then((all) => setOrder(all.find((o) => o.order_id === id) ?? null))
+      call<Order>(`/orders/${id}`)
+        .then(setOrder)
         .catch(() => {}); // the receipt above is still true, so try again next time
     refresh();
     const timer = setInterval(refresh, 20_000);

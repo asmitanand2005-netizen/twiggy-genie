@@ -10,8 +10,13 @@ from app import rules
 from app.db import transaction
 from app.errors import Refusal
 from app.models import Cart, CartItem, Dish, User
-from app.schemas import CartLine, CartResult
-from app.services.catalog import avoided_allergens, safe_alternatives, travel_minutes
+from app.schemas import CartLine, CartResult, Guest
+from app.services.catalog import (
+    avoided_allergens,
+    safe_alternatives,
+    shared_diet,
+    travel_minutes,
+)
 
 
 @dataclass
@@ -41,6 +46,16 @@ class OpenCart:
     @property
     def avoid(self) -> set[str]:
         return avoided_allergens(self.user, self.cart)
+
+    @property
+    def diet(self) -> str:
+        return shared_diet(self.user, self.cart)
+
+    @property
+    def share(self) -> int | None:
+        """Rounded up, so that the shares always cover the bill."""
+        people = len(self.cart.guests) + 1
+        return -(-self.total // people) if people > 1 and self.lines else None
 
 
 async def open_cart(db: AsyncSession, user_id: int) -> OpenCart:
@@ -75,7 +90,7 @@ def describe(open_: OpenCart) -> CartResult:
         if cart.max_total is not None and open_.total > cart.max_total:
             warnings.append(f"{open_.over_cap()}.")
         for dish, _ in lines:
-            if problem := rules.why_unsafe(dish, user.diet, open_.avoid):
+            if problem := rules.why_unsafe(dish, open_.diet, open_.avoid):
                 warnings.append(f"{problem[1]}. Remove it before ordering.")
     return CartResult(
         restaurant_id=restaurant.id if restaurant else None,
@@ -97,6 +112,8 @@ def describe(open_: OpenCart) -> CartResult:
         eta_minutes=sum(delivery_times(open_)) if lines else None,
         max_total=cart.max_total,
         exclude_allergens=cart.exclude_allergens,
+        guests=[Guest(**guest) for guest in cart.guests],
+        share_per_person=open_.share,
         warnings=warnings,
     )
 
@@ -136,6 +153,39 @@ def apply_limits(cart: Cart, new: set[str], max_total: int | None) -> None:
         cart.version += 1
 
 
+async def add_guest(
+    user_id: int, person: str = "", diet: str = "nonveg", allergens: list[str] | None = None
+) -> CartResult:
+    """Someone else will eat from this order, so every dish must now be safe for them too.
+
+    A guest can only make the order stricter. Naming the same person again adds to what we know
+    about them. To remove one, the user clears the cart on the website: an assistant must not be
+    able to drop somebody's allergy.
+    """
+    diet = rules.normalise_diet(diet)
+    avoid = rules.normalise_allergens(allergens or [])
+    async with transaction() as db:
+        open_ = await open_cart(db, user_id)
+        cart = open_.cart
+        guests = {guest["person"].lower(): guest for guest in cart.guests}
+        numbers = range(1, len(guests) + 2)
+        unused = next(n for n in numbers if f"guest {n}" not in guests)
+        person = " ".join(person.split()) or f"Guest {unused}"
+        known = guests.get(person.lower(), {"person": person, "diet": diet, "allergens": []})
+        guests[person.lower()] = {
+            "person": known["person"],
+            "diet": rules.strictest_diet([known["diet"], diet]),
+            "allergens": sorted(avoid | set(known["allergens"])),
+        }
+        if len(guests) > rules.MAX_GUESTS:
+            raise Refusal("too_many_guests", f"At most {rules.MAX_GUESTS} guests in one order.")
+        if (changed := list(guests.values())) != cart.guests:
+            cart.guests = changed
+            cart.version += 1  # a preview from before this guest no longer counts
+        await db.flush()
+        return describe(await open_cart(db, user_id))
+
+
 async def clear_cart(user_id: int) -> CartResult:
     """Start over: no dishes and no limits for this order. Profile allergens are not touched.
 
@@ -148,6 +198,7 @@ async def clear_cart(user_id: int) -> CartResult:
         cart.restaurant_id = None
         cart.max_total = None
         cart.exclude_allergens = []
+        cart.guests = []
         cart.version += 1
         await db.flush()
         return describe(await open_cart(db, user_id))
@@ -229,10 +280,10 @@ async def _sellable_dish(db: AsyncSession, dish_id: str, open_: OpenCart) -> Dis
     )
     if dish is None:
         raise Refusal("dish_not_found", f"There is no dish {dish_id}.")
-    problem = rules.why_unsafe(dish, open_.user.diet, open_.avoid)
+    problem = rules.why_unsafe(dish, open_.diet, open_.avoid)
     if problem is None and not dish.restaurant.is_open:
         problem = "restaurant_closed", f"{dish.restaurant.name} is closed and cannot take orders"
     if problem:
-        alternatives = await safe_alternatives(db, dish, open_.user, open_.avoid)
+        alternatives = await safe_alternatives(db, dish, open_.user, open_.diet, open_.avoid)
         raise Refusal(problem[0], f"{problem[1]}.", alternatives)
     return dish

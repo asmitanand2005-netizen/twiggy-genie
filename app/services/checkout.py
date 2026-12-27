@@ -25,7 +25,7 @@ def check_order(open_: OpenCart) -> None:
     if not restaurant.is_open:
         raise Refusal("restaurant_closed", f"{restaurant.name} is closed and cannot take orders.")
     for dish, _ in open_.lines:
-        if problem := rules.why_unsafe(dish, open_.user.diet, open_.avoid):
+        if problem := rules.why_unsafe(dish, open_.diet, open_.avoid):
             raise Refusal(problem[0], f"{problem[1]}. Remove it from the cart first.")
     cap = open_.cart.max_total
     if cap is not None and open_.total > cap:
@@ -177,6 +177,7 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
         cart.restaurant_id = None
         cart.max_total = None
         cart.exclude_allergens = []
+        cart.guests = []
         cart.first_approval_snapshot = None
         cart.first_approved_at = None
         cart.version += 1  # every other confirmation for this cart is now stale

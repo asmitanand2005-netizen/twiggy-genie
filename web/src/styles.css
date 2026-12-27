@@ -408,14 +408,33 @@ main {
 }
 .composer {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.75rem max(1.25rem, calc(50% - 22rem));
   border-top: 1px solid var(--line);
   background: var(--card);
 }
-.composer input {
+.composer > input {
   flex: 1;
   min-width: 0;
+}
+.composer [aria-pressed="true"] {
+  border-color: var(--chilli);
+  color: var(--chilli);
+}
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  width: 100%;
+  color: var(--quiet);
+  font-size: 0.88rem;
+}
+.voice label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
 }
 .composer button {
   white-space: nowrap;
@@ -446,7 +465,7 @@ main {
 .trace .count {
   margin-left: 0.4rem;
   white-space: nowrap;
-  opacity: 0.75;
+  text-decoration: underline;
 }
 .trace.refused > summary {
   color: var(--chilli);
@@ -611,6 +630,21 @@ dd {
 }
 .progress .done {
   background: var(--turmeric);
+}
+.group {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+.cart .group ul {
+  width: 100%;
+}
+.cart .group li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0;
+  border: 0;
 }
 .stack {
   display: grid;

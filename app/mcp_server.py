@@ -17,7 +17,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from app.config import settings
 from app.errors import Refusal
-from app.inputs import Allergens, Rupees
+from app.inputs import Allergens, PersonName, Rupees
 from app.schemas import (
     CartResult,
     MenuResult,
@@ -233,6 +233,23 @@ async def add_to_cart(
         max_total,
         restaurant_id,
     )
+
+
+@mcp.tool(annotations=CHANGES)
+async def add_guest(
+    diet: Annotated[
+        str, Field(description="veg, jain, eggetarian or nonveg. nonveg = eats everything")
+    ],
+    person: Annotated[
+        PersonName, Field(description="Name or relation, e.g. 'Riya' or 'my sister'")
+    ] = "",
+    allergens: Annotated[
+        Allergens | None, Field(description="What this person is allergic to, e.g. ['peanut']")
+    ] = None,
+) -> CartResult:
+    """For a shared order: one other person who will eat. Call once for each person. From then on
+    every dish must be safe for them too. Guests are forgotten once the order is placed."""
+    return await cart.add_guest(current_user(), person, diet, allergens)
 
 
 @mcp.tool(annotations=READS)

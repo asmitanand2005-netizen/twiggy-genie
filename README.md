@@ -16,6 +16,21 @@ Things to ask Genie:
 - "a Mysore Masala Dosa from Chaat Hub 1", then "make it two", then "yes"
 - "something spicy under ₹300 in 30 minutes, no peanuts"
 - "six Mysore Masala Dosas from Chaat Hub 1", which is above ₹2,000, so it asks you twice
+- "dinner for me and Riya, Riya is jain and allergic to peanuts, under ₹500"
+
+Also on the site:
+
+- **What Genie did.** Every tool call is a plain sentence under the reply. Open it for the exact call.
+- **Group orders.** Add the people eating with you, in the chat or in the cart. Every dish must then be
+  safe for all of them, and the bill is split equally. Guests are for one order only.
+- **Voice.** "Speak" writes what you say into the message box, in English. You press Send
+  yourself, so a misheard "yes" cannot place an order. "Read replies aloud" does the other direction.
+  Listening works in Chrome, Edge and Safari. Some browsers send the sound to their maker to turn it
+  into text; Twiggy never receives it.
+- **Suggestions** that suit the time of day and the weather in your city, checked first against your diet
+  and allergies. Weather data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). We send it only the
+  city centre, never your address.
+- **Live order status** in the chat, and a light and a dark theme.
 
 ## Run it locally
 

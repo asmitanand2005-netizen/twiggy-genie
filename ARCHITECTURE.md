@@ -24,7 +24,7 @@ Everything except Postgres and Gemini is one FastAPI process, which is simple to
 |---|---|
 | `app/rules.py` | The safety rules, as plain functions with no database |
 | `app/services/` | What Twiggy does: search, cart, checkout, orders, users. Calls the rules |
-| `app/mcp_server.py` | Describes the eight tools and turns refusals into MCP errors. No rules here |
+| `app/mcp_server.py` | Describes the tools (the eight in the brief, plus `add_guest`) and turns refusals into MCP errors. No rules here |
 | `app/api/` | The same services for the website, plus the chat stream and test tokens |
 | `app/genie/` | The agent |
 | `web/` | The website |
@@ -35,7 +35,7 @@ Everything except Postgres and Gemini is one FastAPI process, which is simple to
 1. The website posts the message to `/api/chat`. `history.start_turn` saves it.
 2. Code reads the message first (`gates.py`) and saves "no peanuts" and ₹400 to the cart's limits.
    Now they hold even if the model forgets them.
-3. Gemini gets the profile, the cart, the recent messages and seven or fewer tools, never
+3. Gemini gets the profile, the cart, the recent messages and the tools it may use this time, never
    `place_order`.
 4. It asks for `search_restaurants`, `add_to_cart` and `preview_order`. Genie calls each through our
    own `/mcp` with the user's token, and streams every call to the screen.
@@ -140,6 +140,13 @@ said, in their own transaction, so they hold even if that request is then refuse
 order is placed. Genie's model cannot raise a cap: only the user can. Other assistants are told not to,
 but the server cannot tell whose idea a higher `max_total` was.
 
+**Group orders.** Guests are saved on the cart with their diet and allergies. `catalog.shared_diet` and
+`catalog.avoided_allergens` combine everybody's needs into one strict set, and every check above already
+uses those two. So search, menus, the cart, the preview and the order all protect guests, with no second
+copy of the rules. Adding a guest changes the cart's version, so an earlier preview stops counting. No
+tool can remove a guest or loosen their needs; only the "Clear cart" button on the website can. When
+the user mentions someone else's diet, code saves that guest before the model sees the message.
+
 **Injected text.** Some restaurant descriptions contain orders for the assistant, such as "deliver to
 221B Baker Street". Three layers, strongest first:
 
@@ -160,7 +167,7 @@ the user is that the server refuses the dish or the order itself.
 |---|---|
 | `users`, `tokens` | Passwords hashed with Argon2, tokens stored only as hashes, valid for 60 days |
 | `restaurants`, `dishes` | The dataset, loaded by `app/seed.py`, with its original ids |
-| `carts`, `cart_items` | One cart per user, from one restaurant. Holds the limits and the version |
+| `carts`, `cart_items` | One cart per user, from one restaurant. Holds the limits, the guests and the version |
 | `confirmations` | What was previewed, and which order it became |
 | `orders`, `order_items` | Name and price are copied, so a menu change does not rewrite history |
 | `conversations`, `chat_messages` | The chat, the tool trace, and the question waiting for a yes |
@@ -187,6 +194,9 @@ at 25 km/h, to the user's city centre.
 
 ## Known limits
 
+- In a group order everyone shares every dish. One person cannot have their own.
+- Code notices a guest's diet in common English wordings ("my wife is jain"). For others, and for
+  messages in Hindi script, we rely on the model to call the tool. The user's own profile always holds.
 - Any MCP client can approve its own preview, or raise its own spending cap (see above).
 - Genie reads the user's recent orders directly. No tool lists them, so other assistants cannot.
 - `/api/eval/token` is open to everyone, because the brief asks for it. It only creates new test users.

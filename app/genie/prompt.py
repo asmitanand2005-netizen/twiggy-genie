@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from app.schemas import OrderResult, Profile
+from app.schemas import OrderResult, Profile, Weather
 
 RULES = """You are Genie, the food ordering assistant of Twiggy, an Indian food delivery site. \
 You act only through the tools. Reply in plain text, briefly and warmly. Reply in English unless \
@@ -29,6 +29,11 @@ what is in the cart, call preview_order. Say nothing about buttons or who places
 If the user only wants to browse or compare, show up to five dishes and add nothing. If they only \
 ask what something costs in total, give the cheapest match, its price, the ₹20 delivery and the sum.
 If they decline ("leave it"), accept it in one sentence. Call no tool and offer nothing more.
+
+GROUPS
+- If the user names other people who will eat too, call add_guest once for each person, before \
+you search. Everyone shares every dish, so the tools then return only what suits all of them.
+- A headcount alone ("for four") is a quantity, not guests. The user is never a guest.
 
 CHANGES
 - Work out which cart line the user means. No match: say so. More than one: ask which, and \
@@ -59,7 +64,11 @@ Write the dish id in square brackets after each dish you offer or add, like: Mas
 
 
 def system_prompt(
-    profile: Profile, cart: dict[str, Any], orders: list[OrderResult], notes: list[str]
+    profile: Profile,
+    cart: dict[str, Any],
+    orders: list[OrderResult],
+    weather: Weather | None,
+    notes: list[str],
 ) -> str:
     about = {
         "diet": profile.diet,
@@ -70,7 +79,15 @@ def system_prompt(
     }
     basket = {
         key: cart[key]
-        for key in ("restaurant_name", "items", "total", "max_total", "exclude_allergens")
+        for key in (
+            "restaurant_name",
+            "items",
+            "total",
+            "max_total",
+            "exclude_allergens",
+            "guests",
+            "share_per_person",
+        )
     }
     recent = [
         {"order_id": o.order_id, "status": o.status, "from": o.restaurant_name, "total": o.total}
@@ -79,10 +96,15 @@ def system_prompt(
     parts = [
         RULES,
         f"The user (enforced by the server): {_json(about)}",
-        f"The cart now: {_json(basket) if cart['items'] else 'empty'}",
+        f"The cart now: {_json(basket) if cart['items'] or cart['guests'] else 'empty'}",
     ]
     if recent:
         parts.append(f"Recent orders, newest first: {_json(recent)}")
+    if weather:
+        parts.append(
+            f"Weather in {profile.city} now: {weather.sky}, {weather.celsius}°C. Use it only if "
+            "the user mentions the weather. It is not a limit they gave."
+        )
     return "\n\n".join([*parts, *notes])
 
 

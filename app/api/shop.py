@@ -6,16 +6,17 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from app.api.auth import CurrentUser
-from app.inputs import Allergens, Rupees
+from app.inputs import Allergens, PersonName, Rupees
 from app.schemas import (
     CartResult,
+    Ideas,
     MenuResult,
     OrderResult,
     PlaceOrderResult,
     PreviewResult,
     SearchResult,
 )
-from app.services import cart, catalog, checkout, orders
+from app.services import cart, catalog, checkout, ideas, orders
 
 router = APIRouter(prefix="/api", tags=["shop"])
 
@@ -45,6 +46,12 @@ class CartChange(BaseModel):
     max_total: Rupees | None = None
 
 
+class GuestInput(BaseModel):
+    person: PersonName = ""
+    diet: str = "nonveg"
+    allergens: Allergens | None = None
+
+
 class PreviewInput(BaseModel):
     max_total: Rupees | None = None
     exclude_allergens: Allergens | None = None
@@ -52,6 +59,11 @@ class PreviewInput(BaseModel):
 
 class PlaceInput(BaseModel):
     confirmation_id: str
+
+
+@router.get("/ideas")
+async def suggestions(user_id: CurrentUser) -> Ideas:
+    return await ideas.suggest(user_id)
 
 
 @router.get("/restaurants")
@@ -72,6 +84,11 @@ async def view_cart(user_id: CurrentUser) -> CartResult:
 @router.post("/cart")
 async def change_cart(user_id: CurrentUser, change: CartChange) -> CartResult:
     return await cart.add_to_cart(user_id, **change.model_dump())
+
+
+@router.post("/cart/guests")
+async def add_guest(user_id: CurrentUser, guest: GuestInput) -> CartResult:
+    return await cart.add_guest(user_id, **guest.model_dump())
 
 
 @router.delete("/cart")

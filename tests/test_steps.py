@@ -70,3 +70,17 @@ def test_every_real_tool_result_has_a_sentence(twiggy):
     assert (
         say("add_to_cart", dish_id="D0001", quantity=0, mode="set") == "Removed the dish, total ₹0"
     )
+
+
+def test_untidy_arguments_still_read_well():
+    cart = {
+        "ok": True,
+        "total": 363,
+        "items": [{"dish_id": "D0001", "name": "Dosa", "quantity": 1}],
+    }
+    assert describe("add_to_cart", {"dish_id": " d0001"}, cart)[0].startswith(
+        "Cart now has 1 × Dosa"
+    )
+    found = {"ok": True, "city": "Pune", "count": 2}
+    said = describe("search_restaurants", {"exclude_allergens": "peanut", "max_spice": 5}, found)[0]
+    assert said == "Searched Pune, no peanut: 2 restaurants"

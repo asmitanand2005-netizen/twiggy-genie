@@ -91,7 +91,15 @@ def amounts_from(data: Any) -> set[int]:
     if isinstance(data, dict):
         found: set[int] = set()
         for key, value in data.items():
-            if key in ("price", "line_total", "items_total", "delivery_fee", "total", "max_total"):
+            if key in (
+                "price",
+                "line_total",
+                "items_total",
+                "delivery_fee",
+                "total",
+                "max_total",
+                "share_per_person",
+            ):
                 found |= {value} if isinstance(value, int) else set()
             else:
                 found |= amounts_from(value)
@@ -181,12 +189,23 @@ def without_bill(text: str) -> str:
     return _BILL.sub("", re.split(r"Your (?:\w+ )?order from [^\n]*:\s*(?:\n|$)", text)[0]).strip()
 
 
+def describe_guest(guest: dict[str, Any]) -> str:
+    """'Riya (jain, no peanut)'."""
+    needs = [] if guest["diet"] == "nonveg" else [guest["diet"]]
+    needs += [f"no {allergen.replace('_', ' ')}" for allergen in guest["allergens"]]
+    person = re.sub(r"^my ", "your ", guest["person"])  # saved in the user's own words
+    return f"{person} ({', '.join(needs)})" if needs else person
+
+
 def preview_text(preview: dict[str, Any]) -> str:
     lines = [f"Your order from {preview['restaurant_name']}:"]
     lines += [f"- {i['quantity']} × {i['name']}, ₹{i['line_total']}" for i in preview["items"]]
     lines.append(f"- Delivery, ₹{preview['delivery_fee']}")
     lines.append(f"Total ₹{preview['total']}, in about {preview['eta_minutes']} minutes.")
     lines.append(f"Delivering to: {preview['address']}")
+    if guests := preview["guests"]:
+        needs = [describe_guest(guest) for guest in guests]
+        lines.append(f"For you and {', '.join(needs)}: ₹{preview['share_per_person']} each.")
     reasons = preview["second_confirmation_reasons"]
     lines += [f"Please note: {note}" for note in dict.fromkeys([*reasons, *preview["warnings"]])]
     if not reasons:

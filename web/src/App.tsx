@@ -106,7 +106,8 @@ export default function App() {
           <div hidden={page !== "chat"} className="fill">
             <Chat profile={profile} onCartChange={refreshCart} reviewRequest={reviewRequest} />
           </div>
-          {page === "browse" && <Browse city={profile.city} onCart={setCart} />}
+          {/* A new guest changes which dishes are safe, so the page starts again. */}
+          {page === "browse" && <Browse key={JSON.stringify(cart?.guests ?? [])} city={profile.city} onCart={setCart} />}
           {page === "orders" && <Orders />}
           {page === "account" && (
             <Account

@@ -12,6 +12,7 @@ from app.models import Dish
 
 DELIVERY_FEE = 20
 MAX_QUANTITY = 20
+MAX_GUESTS = 19
 BIG_ORDER_TOTAL = 2000
 
 # --- Diet ---
@@ -27,6 +28,11 @@ def normalise_diet(text: str) -> str:
     if word not in DIETS:
         raise Refusal("invalid_diet", f"Diet must be one of: {', '.join(DIETS)}.")
     return word
+
+
+def strictest_diet(diets: Iterable[str]) -> str:
+    """The one diet whose dishes suit everybody. Each of these allows less than the next."""
+    return min(diets, key=("jain", "veg", "eggetarian", "nonveg").index)
 
 
 def fits_diet(dish: Dish, diet: str) -> bool:

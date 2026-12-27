@@ -18,5 +18,6 @@ def _listed(value: Any) -> Any:
 
 # Postgres cannot store the NUL character, so drop it.
 Text = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
+PersonName = Annotated[Text, Field(max_length=40)]
 Rupees = Annotated[int, BeforeValidator(_whole), Field(ge=1, le=1_000_000)]
 Allergens = Annotated[list[str], BeforeValidator(_listed)]

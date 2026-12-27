@@ -24,9 +24,15 @@ TOP_DISHES = 5
 
 
 def avoided_allergens(user: User, cart: Cart, extra: list[str] | None = None) -> set[str]:
-    """Profile allergens plus this order's. An order can add to the profile, never remove."""
+    """Profile allergens plus this order's and every guest's. An order never removes any."""
     extras = rules.normalise_allergens(extra or [])
-    return set(user.allergens) | set(cart.exclude_allergens) | extras
+    guests = {allergen for guest in cart.guests for allergen in guest["allergens"]}
+    return set(user.allergens) | set(cart.exclude_allergens) | guests | extras
+
+
+def shared_diet(user: User, cart: Cart) -> str:
+    """People share an order, so every dish must fit the strictest diet among them."""
+    return rules.strictest_diet([user.diet, *(guest["diet"] for guest in cart.guests)])
 
 
 def travel_minutes(user: User, restaurant: Restaurant) -> int:
@@ -139,7 +145,7 @@ async def search_restaurants(
     async with transaction() as db:
         user, cart = await db.get_one(User, user_id), await db.get_one(Cart, user_id)
         city = geo.normalise_city(city) if city else user.city
-        avoid = avoided_allergens(user, cart, exclude)
+        avoid, diet = avoided_allergens(user, cart, exclude), shared_diet(user, cart)
 
         # Plain filters run in SQL. Safety runs in Python so that rules.py stays the only copy.
         statement = (
@@ -179,7 +185,7 @@ async def search_restaurants(
         eta = dish.prep_minutes + travel_minutes(user, dish.restaurant)
         if max_eta_minutes is not None and eta > max_eta_minutes:
             continue
-        if problem := rules.why_unsafe(dish, user.diet, avoid):
+        if problem := rules.why_unsafe(dish, diet, avoid):
             hidden[problem[0]] += 1
             continue
         by_restaurant.setdefault(dish.restaurant_id, []).append(dish)
@@ -244,11 +250,11 @@ async def get_menu(user_id: int, restaurant_id: str) -> MenuResult:
             raise Refusal("restaurant_not_found", f"There is no restaurant {restaurant_id}.")
         dishes = await dishes_of(db, Dish.restaurant_id == restaurant.id)
 
-    avoid = avoided_allergens(user, cart)
+    avoid, diet = avoided_allergens(user, cart), shared_diet(user, cart)
     safe: list[Dish] = []
     hidden: Counter[str] = Counter()
     for dish in dishes:
-        if problem := rules.why_unsafe(dish, user.diet, avoid):
+        if problem := rules.why_unsafe(dish, diet, avoid):
             hidden[problem[0]] += 1
         else:
             safe.append(dish)
@@ -277,7 +283,7 @@ async def dishes_of(db: AsyncSession, *conditions: object) -> list[Dish]:
 
 
 async def safe_alternatives(
-    db: AsyncSession, dish: Dish, user: User, avoid: set[str]
+    db: AsyncSession, dish: Dish, user: User, diet: str, avoid: set[str]
 ) -> list[DishInfo]:
     """Up to three dishes to offer instead: same restaurant first, then similar ones nearby."""
     city = dish.restaurant.city
@@ -293,7 +299,7 @@ async def safe_alternatives(
             -other.rating,
         )
 
-    safe = [d for d in candidates if d.id != dish.id and not rules.why_unsafe(d, user.diet, avoid)]
+    safe = [d for d in candidates if d.id != dish.id and not rules.why_unsafe(d, diet, avoid)]
     return [dish_info(d, user) for d in sorted(safe, key=closeness)[:3]]
 
 

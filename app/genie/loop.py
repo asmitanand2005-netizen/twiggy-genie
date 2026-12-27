@@ -16,7 +16,7 @@ from app.genie import gates, history, prompt, replies, steps
 from app.genie import tools as mcp_tools
 from app.genie.model import Model, ModelUnavailable, ToolCall
 from app.genie.tools import Toolbox, ToolResult, open_toolbox
-from app.services import orders, users
+from app.services import orders, users, weather
 
 log = logging.getLogger("twiggy.genie")
 
@@ -81,6 +81,12 @@ class Turn:
             self.preview = result.data if name == "preview_order" else None
         if name not in READS:
             self.changed = True
+        if name == "add_guest" and result.ok:
+            # What suited everyone before may not now: the bill, the dishes and the searches.
+            self.preview = None
+            self.answered.clear()
+            self.dishes.clear()
+            self.names.clear()
         if name == "add_to_cart" and result.ok:
             self.answered.clear()
         if result.ok and "max_total" in result.data:
@@ -142,8 +148,10 @@ class Turn:
             hidden.add("cancel_order")
         offered = self.tools.for_model(hidden)
 
+        now = weather.last_known(profile.city)
+        system = prompt.system_prompt(profile, cart, recent, now, notes)
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": prompt.system_prompt(profile, cart, recent, notes)},
+            {"role": "system", "content": system},
             *history.for_model(self.past.messages),
             {"role": "user", "content": self.message},
         ]
@@ -201,12 +209,20 @@ class Turn:
         return was_waiting and untouched and "?" in self.message and "?" not in text
 
     async def _save_limits(self) -> AsyncIterator[Event]:
-        """Save an allergy or a spending cap in the message before anything else happens."""
+        """Save an allergy, a cap or a guest's diet in the message before anything else happens."""
         limits: dict[str, Any] = {}
         if avoid := gates.allergens_in(self.message):
             limits["exclude_allergens"] = avoid
         if cap := gates.cap_in(self.message):
             limits["max_total"] = cap
+        for person, diet in gates.guest_diets_in(self.message).items():
+            async for event in self.use("add_guest", {"person": person, "diet": diet}):
+                if event["type"] != "result":
+                    yield event
+                elif not event["result"].ok:
+                    raise RuntimeError(f"a guest was not saved: {event['result'].data}")
+            note = f'Already saved as a guest: "{person}", {diet}. Do not add them again.'
+            yield {"type": "note", "text": note}
         if not limits:
             return
         async for event in self.use("preview_order", limits):

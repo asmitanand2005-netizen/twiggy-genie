@@ -13,6 +13,7 @@ class Base(DeclarativeBase):
     type_annotation_map = {
         str: Text,
         list[str]: ARRAY(Text),
+        list[dict[str, Any]]: JSONB,
         dict[str, Any]: JSONB,
         datetime: DateTime(timezone=True),
     }
@@ -89,6 +90,8 @@ class Cart(Base):
     # Limits the user gave for this order only.
     max_total: Mapped[int | None]
     exclude_allergens: Mapped[list[str]] = mapped_column(default=list)
+    # The other people eating: [{"person": "Riya", "diet": "jain", "allergens": ["peanut"]}]
+    guests: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
     # What the user approved the first time, when an order needs approving twice.
     first_approval_snapshot: Mapped[dict[str, Any] | None]
     first_approved_at: Mapped[datetime | None]

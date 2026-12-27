@@ -1,20 +1,26 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, call, chat, type Dish, type Message, type Profile, type Step } from "./api";
+import {
+  ApiError,
+  call,
+  chat,
+  type Dish,
+  type Ideas,
+  type Message,
+  type Profile,
+  type Step,
+} from "./api";
 import DishCard from "./DishCard";
 import { LiveOrder } from "./Orders";
+import { canListen, canSpeak, hush, listen, speak } from "./voice";
 
 const SAVED = "twiggy_chat"; // the conversation id, so a reload shows the same chat
-const IDEAS = [
-  "Something spicy under ₹300 in 30 minutes",
-  "A light lunch for two",
-  "A dessert under ₹200",
-];
 const NOTHING = { dishes: [], preview: null, order: null, trace: [] };
 
 const DOING: Record<string, string> = {
   search_restaurants: "Searching restaurants",
   get_menu: "Reading the menu",
   add_to_cart: "Changing the cart",
+  add_guest: "Adding a guest",
   view_cart: "Looking at the cart",
   preview_order: "Working out the bill",
   place_order: "Placing the order",
@@ -32,7 +38,25 @@ export default function Chat(props: {
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
+  const [today, setToday] = useState<Ideas | null>(null);
+  const [readAloud, setReadAloud] = useState(false);
+  const wantsSpeech = useRef(false); // the same, readable while a turn is running
+  const microphone = useRef<ReturnType<typeof listen> | null>(null);
+  const [listening, setListening] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+
+  const quiet = () => {
+    hush();
+    microphone.current?.cancel();
+  };
+  useEffect(() => quiet, []); // on log out
+
+  // New ideas when the city, diet or allergies change. Without them the chat still works.
+  useEffect(() => {
+    call<Ideas>("/ideas")
+      .then(setToday)
+      .catch(() => {});
+  }, [props.profile]);
 
   useEffect(() => {
     const id = localStorage.getItem(SAVED);
@@ -65,6 +89,7 @@ export default function Chat(props: {
     if (busy) return;
     setBusy(true);
     setProblem("");
+    quiet(); // or a late word would refill the box
     setMessages((all) => [...all, { role: "user", text: said, ...NOTHING }]);
     let running: Step[] = [];
     try {
@@ -78,8 +103,10 @@ export default function Chat(props: {
             ? running.map((s) => (s.call_id === event.call_id ? event : s))
             : [...running, event];
         setSteps(running);
-        if (event.type === "message")
+        if (event.type === "message") {
           setMessages((all) => [...all, { ...event, role: "assistant", trace: running }]);
+          if (wantsSpeech.current) speak(event.text);
+        }
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) localStorage.removeItem(SAVED);
@@ -117,7 +144,22 @@ export default function Chat(props: {
     turn(said, { message: said });
   };
 
+  /** Speech only fills the box. The user reads it and presses Send, so a misheard "yes" can
+   *  never place an order. */
+  const talk = () => {
+    if (listening) return microphone.current?.finish();
+    hush(); // or the microphone would hear Genie
+    setProblem("");
+    setListening(true);
+    microphone.current = listen({
+      text: setText,
+      problem: setProblem,
+      end: () => setListening(false),
+    });
+  };
+
   const startAgain = () => {
+    quiet();
     localStorage.removeItem(SAVED);
     setMessages([]);
     setProblem("");
@@ -135,8 +177,16 @@ export default function Chat(props: {
                 `, without ${props.profile.allergens.join(", ").replaceAll("_", " ")}`}
               .
             </p>
+            {today?.weather && (
+              <p className="quiet">
+                {today.weather.celsius}°C and {today.weather.sky} in {props.profile.city} now.{" "}
+                <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+                  Weather by Open-Meteo
+                </a>
+              </p>
+            )}
             <div className="chips">
-              {IDEAS.map((idea) => (
+              {today?.ideas.map((idea) => (
                 <button key={idea} className="chip" onClick={() => turn(idea, { message: idea })}>
                   {idea}
                 </button>
@@ -190,11 +240,16 @@ export default function Chat(props: {
       <form onSubmit={submit} className="composer">
         <input
           aria-label="Message to Genie"
-          placeholder="Tell Genie what you want"
+          placeholder={listening ? "Listening…" : "Tell Genie what you want"}
           maxLength={1000}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
+        {canListen && (
+          <button type="button" disabled={busy} aria-pressed={listening} onClick={talk}>
+            {listening ? "Stop" : "Speak"}
+          </button>
+        )}
         <button className="primary" disabled={busy || !text.trim()}>
           Send
         </button>
@@ -203,6 +258,23 @@ export default function Chat(props: {
             New chat
           </button>
         )}
+        <div className="voice">
+          {canSpeak && (
+            <label>
+              <input
+                type="checkbox"
+                checked={readAloud}
+                onChange={(e) => {
+                  setReadAloud(e.target.checked);
+                  wantsSpeech.current = e.target.checked;
+                  if (!e.target.checked) hush();
+                }}
+              />
+              Read replies aloud
+            </label>
+          )}
+          {canListen && <span>Your browser's own service turns speech into text.</span>}
+        </div>
       </form>
     </div>
   );
@@ -215,6 +287,7 @@ const TELLING = [
   "track_order",
   "search_restaurants",
   "add_to_cart",
+  "add_guest",
   "preview_order",
 ];
 

@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from app.genie.replies import describe_guest
+
 STATUS = {
     "PLACED": "placed",
     "ACCEPTED": "accepted",
@@ -35,13 +37,19 @@ def _done(name: str, arguments: dict[str, Any], data: dict[str, Any]) -> str:
         safe = _count(len(data["dishes"]), "dish", "dishes")
         return f"Read the menu of {data['restaurant']['name']}: {safe} for you{left_out}"
     if name == "add_to_cart":
-        lines = [i for i in data["items"] if i["dish_id"] == arguments.get("dish_id")]
+        lines = [i for i in data["items"] if i["dish_id"] == _id(arguments)]
         change = (
             f"Cart now has {lines[0]['quantity']} × {lines[0]['name']}"
             if lines
             else "Removed the dish"
         )
         return f"{change}, total ₹{data['total']}"
+    if name == "add_guest":
+        # The newest guest is last, unless the call named one we already knew.
+        named = " ".join(str(arguments.get("person", "")).split()).lower()
+        guests = data["guests"]
+        guest = next((g for g in guests if g["person"].lower() == named), guests[-1])
+        return f"Added {describe_guest(guest)} to the group"
     if name == "view_cart":
         items = _count(sum(i["quantity"] for i in data["items"]), "item")
         return f"Looked at the cart: {items}, ₹{data['total']}"
@@ -64,7 +72,7 @@ def _search(arguments: dict[str, Any], city: str) -> str:
         parts.append("veg only")
     if asked.get("min_spice") and "spic" not in str(asked.get("query")).lower():
         parts.append("spicy")
-    if asked.get("max_spice") is not None:
+    if (asked.get("max_spice") or 5) <= 2 or asked.get("max_spice") == 0:
         parts.append("mild")
     if asked.get("max_price"):
         parts.append(f"up to ₹{asked['max_price']}")
@@ -78,8 +86,14 @@ def _search(arguments: dict[str, Any], city: str) -> str:
     return ", ".join([f"Searched {city}{words}", *parts])
 
 
+def _id(arguments: dict[str, Any]) -> str:
+    return str(arguments.get("dish_id")).strip().upper()
+
+
 def _limits(arguments: dict[str, Any]) -> str:
-    parts = [f"no {a.replace('_', ' ')}" for a in arguments.get("exclude_allergens") or []]
+    avoid = arguments.get("exclude_allergens") or []
+    avoid = [avoid] if isinstance(avoid, str) else avoid  # the server accepts plain text too
+    parts = [f"no {a.replace('_', ' ')}" for a in avoid]
     if arguments.get("max_total"):
         parts.append(f"at most ₹{arguments['max_total']}")
     return ", ".join(parts)

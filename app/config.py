@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     gemini_fallback_model: str = "gemini-3.1-flash-lite,gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
 
+    weather_url: str = "https://api.open-meteo.com/v1/forecast"
+
     # After a failure, prefer the other model for this long, so users do not wait again.
     model_rest_seconds: float = 30
 

@@ -66,6 +66,7 @@ def twiggy(fake_model_server):
         "GEMINI_BASE_URL": fake_model_server.url,
         "GEMINI_MODEL": "main-model",
         "GEMINI_FALLBACK_MODEL": "spare-model",
+        "WEATHER_URL": "http://127.0.0.1:9/",  # nothing listens there: tests need no internet
         "MODEL_REST_SECONDS": "0",  # tests share one server, so one must not affect the next
     }
     for module in (["alembic", "upgrade", "head"], ["app.seed"]):

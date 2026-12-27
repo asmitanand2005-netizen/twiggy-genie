@@ -171,6 +171,56 @@ def _read(phrase: str) -> set[str]:
         return set()
 
 
+# --- Other people who will eat ---
+
+_RELATION = (
+    r"(?:friends?|wife|husband|partner|girlfriend|boyfriend|fianc[eé]e?|mom|mum|mother|dad|father"
+    r"|parents?|(?:grand)?(?:mother|father|ma|pa|parents?)|brother|sister|son|daughter|kids?"
+    r"|child|children|cousins?|aunt|uncle|in-laws|family|boss|colleagues?|roommates?|flatmates?"
+    r"|guests?)"
+)
+_COUNT = r"(?:one|two|three|four|five|some|both|\d+)"
+_IS = (
+    r"(?:,? who)?(?:,? (?:and|&) (?:i|me|myself))?(?: is|'s| are| eats?)"
+    r"(?: (?:an?|only|pure|purely|strict|strictly|also|both|all|too|fully|completely|actually))*"
+)
+_DIET = r"(jain|veg|vegetarian|eggetarian)s?\b"
+_GUEST_DIETS = [
+    re.compile(rf"\b((?:my |our )?{_RELATION})(?: [a-z]+)?{_IS} {_DIET}"),  # my friend Riya is jain
+    re.compile(rf"\b({_COUNT}(?: people)? of (?:us|them)){_IS} {_DIET}"),  # one of us is veg
+    re.compile(rf"\bpeople,? (?:and )?({_COUNT}){_IS} {_DIET}"),  # 4 people, two are veg
+]
+_DIET_FIRST = re.compile(rf"\b(?:my|our|an?|one|two) {_DIET} ({_RELATION}|person|people)\b")
+_NAMED = re.compile(rf"\b([A-Z][a-z]+){_IS} {_DIET}")  # Riya is jain
+_NOT_A_NAME = set(
+    "This That These Those It He She They We You What Which Who Everything Everyone Nothing One "
+    "Two Food Dish Mine There Here".split()
+)
+
+
+def guest_diets_in(text: str) -> dict[str, str]:
+    """Other people and what they eat: 'my wife is jain' -> {'my wife': 'jain'}.
+
+    Common wordings only. The model is asked to add anyone this misses.
+    """
+    text = text.replace("\u2019", "'")
+    low = text.lower()
+    found = {m[2]: m[1] for m in _DIET_FIRST.finditer(low)}
+    ends: set[int] = set()  # "my friend Riya is jain" names one person, not two
+    for pattern in _GUEST_DIETS:
+        for m in pattern.finditer(low):
+            found[m[1]] = m[2]
+            ends.add(m.end())
+    for m in _NAMED.finditer(text):
+        is_question = re.match(r"[^.!?\n]*\?", text[m.end() :])  # "Paneer is veg, right?"
+        if m[1] not in _NOT_A_NAME and not is_question and m.end() not in ends:
+            found[m[1]] = m[2]
+    return {person: _FULL_DIET.get(diet, diet) for person, diet in found.items()}
+
+
+_FULL_DIET = {"vegetarian": "veg"}
+
+
 # --- Spending caps ---
 
 SMALLEST_CAP, LARGEST_CAP = 50, 1_000_000

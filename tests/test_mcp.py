@@ -308,7 +308,7 @@ def test_12_every_refusal_is_an_error_with_a_code(twiggy, tool, arguments, code)
     assert reply.is_error and reply.code == code
 
 
-def test_12_exactly_the_eight_tools_with_schemas(twiggy):
+def test_12_the_eight_tools_and_add_guest_with_schemas(twiggy):
     tools = {t.name: t for t in twiggy.user().tools()}
     assert set(tools) == {
         "search_restaurants",
@@ -319,6 +319,7 @@ def test_12_exactly_the_eight_tools_with_schemas(twiggy):
         "place_order",
         "track_order",
         "cancel_order",
+        "add_guest",  # ours: group orders
     }
     for tool in tools.values():
         assert tool.description and tool.output_schema["type"] == "object"

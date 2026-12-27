@@ -26,9 +26,9 @@ export const EMPTY_PROFILE: ProfileInput = {
   address: "",
 };
 
-const DIETS = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Everything" };
+export const DIETS = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Everything" };
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
-const ALLERGENS = {
+export const ALLERGENS = {
   peanut: "Peanut",
   tree_nut: "Tree nuts",
   dairy: "Dairy",
