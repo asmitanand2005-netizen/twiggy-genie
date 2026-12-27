@@ -40,6 +40,26 @@ Also on the site:
   by code, like the English ones.
 - **Live order status**, pushed into the chat as it changes, and a light and a dark theme.
 
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign-up, login, profile, everything owned by one user | Done |
+| M2 | Search filters, menus, carts, order lifecycle, closed restaurants | Done |
+| M3 | MCP server with typed tools, a token per user, and confirmation ids | Done. Tested with the official Python MCP client; not yet tried in Claude Desktop or Cursor |
+| M4 | Genie: multi-turn edits, one clarifying question, waits for a yes | Done |
+| M5 | Guardrails in code | Done |
+| M6 | Eval script and results | Done, on the first 25 sample intents |
+| G1 | Streaming replies with a readable tool trace | Done |
+| G2 | Your usual, from past orders | Done |
+| G3 | Order status pushed into the chat | Done, with server-sent events |
+| Bonus | Voice in and out | Done, English only. Listening depends on the browser |
+| Bonus | Hinglish | Done for common wordings |
+| Bonus | Group orders | Partly. One person adds the guests and their needs; there is no shared link |
+| Bonus | Suggestions by time of day and weather | Done |
+
+What does not work well yet is under "Known limits" in [ARCHITECTURE.md](ARCHITECTURE.md#known-limits).
+
 ## Run it locally
 
 You need [uv](https://docs.astral.sh/uv/), Node 22 or newer, and Docker, which is used only for the
@@ -55,7 +75,15 @@ This starts Postgres, creates the tables, loads the dataset and serves http://lo
 Settings have working defaults; `.env.example` lists them. Only Genie needs one more: copy
 `.env.example` to `.env` and add a free Gemini key. Everything else works without it.
 
-## Get a test token
+## Test logins
+
+There is no shared password, so testers never see each other's carts and orders.
+
+- **Website:** press "Try it without an account" for a ready-made guest. Or sign up on the first page;
+  no email is sent, so a made-up address works.
+- **MCP and API:** get a token as below. It works as the bearer token for both.
+
+### Get a test token
 
 ```
 curl -X POST https://twiggy-genie-gq13.onrender.com/api/eval/token \
