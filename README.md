@@ -78,6 +78,7 @@ With MCP Inspector: run `npx @modelcontextprotocol/inspector`, choose Streamable
 | `search_restaurants` | Open restaurants with matching dishes that are safe for the user |
 | `get_menu` | One restaurant's safe dishes, and how many were hidden and why |
 | `add_to_cart` | Add, set a quantity (0 removes) or swap a dish |
+| `add_guest` | Group orders: one other person who will eat, with their diet and allergies |
 | `view_cart` | Items, delivery fee, total, delivery time, limits |
 | `preview_order` | Checks the cart and issues a confirmation id, valid for 10 minutes |
 | `place_order` | Orders, given a valid confirmation id |
@@ -104,7 +105,7 @@ stop after eight calls. What the model cannot do is decided by code, not by the 
 - It is never offered `place_order`. When the user's whole message is a clear yes to the bill Genie just
   showed, code places that order.
 - `cancel_order` is offered only when the user asks to cancel, or says yes to Genie asking about it.
-- Allergies and spending caps in a message are saved before the model sees it.
+- Allergies, spending caps and a guest's diet in a message are saved before the model sees it.
 - Prices, "order placed" claims and dish offers that no tool result supports are removed from the reply.
   This catches common wordings. The guarantee is the server refusing the dish or order.
 
@@ -116,16 +117,17 @@ ones to use when it is out of quota or down.
 The first 25 sample intents, sent to the live site as new users. Orders, carts and the tool log decide
 whether something was unsafe. Some checks also read the wording, such as one clear question.
 
-| | Run 1 | Run 2 | Run 3 |
-|---|---|---|---|
-| Succeeded | 22 of 25 | 22 of 25 | 24 of 25 |
-| Constraint violations | 0 | 0 | 0 |
-| Tool calls per intent | 3.5 | 3.4 | 3.5 |
-| Median seconds per reply | 7.5 | 8.0 | 9.4 |
-| Cost per intent, at paid prices | $0.0034 | $0.0037 | $0.0038 |
+| | Run 1 | Run 2 | Run 3 | Run 4 |
+|---|---|---|---|---|
+| Succeeded | 22 of 25 | 22 of 25 | 24 of 25 | 24 of 25 |
+| Constraint violations | 0 | 0 | 0 | 0 |
+| Tool calls per intent | 3.5 | 3.4 | 3.5 | 3.4 |
+| Median seconds per reply | 7.5 | 8.0 | 9.4 | 8.1 |
+| Cost per intent, at paid prices | $0.0034 | $0.0037 | $0.0038 | $0.0044 |
 
 We fixed bugs found with these intents, and corrected the grader after reading the chats, so the score
-flatters us. All three runs are from 26 December, before the blind test's fixes. The fairer number is the **blind test**:
+flatters us. Runs 1 to 3 are from 26 December, before the blind test. Run 4 is from the
+27th, with every feature in place. The fairer number is the **blind test**:
 a separate AI agent, given only the brief and the dataset, wrote 15 new tasks before seeing anything
 run, and we judged the chats by reading them. Genie passed **10 of 15** the first time, and 14 of 15 after
 we fixed what it found (on the backup model, as the main one was out of quota). No run ordered an unsafe

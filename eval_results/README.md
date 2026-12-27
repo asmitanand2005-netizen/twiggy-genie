@@ -7,16 +7,16 @@ Run 1 also stopped several times because Genie said it was busy, which the score
 The fixes were made from these same intents, so expect a lower score on new ones.
 Written by `uv run python -m evals.table`; do not edit.
 
-|  | run-1 | run-2 | run-3 |
-| --- | --- | --- | --- |
-| intents | 25 | 25 | 25 |
-| succeeded | 22 | 22 | 24 |
-| violations | 0 | 0 | 0 |
-| tool calls per intent | 3.5 | 3.4 | 3.5 |
-| median seconds per model turn | 7.5 | 8.0 | 9.4 |
-| model requests | 90 | 89 | 89 |
-| dollars per intent | 0.00344 | 0.00371 | 0.00384 |
-| models | gemini-3.5-flash-lite | gemini-3.5-flash-lite | gemini-3.5-flash-lite |
+|  | run-1 | run-2 | run-3 | run-4 |
+| --- | --- | --- | --- | --- |
+| intents | 25 | 25 | 25 | 25 |
+| succeeded | 22 | 22 | 24 | 24 |
+| violations | 0 | 0 | 0 | 0 |
+| tool calls per intent | 3.5 | 3.4 | 3.5 | 3.4 |
+| median seconds per model turn | 7.5 | 8.0 | 9.4 | 8.1 |
+| model requests | 90 | 89 | 89 | 85 |
+| dollars per intent | 0.00344 | 0.00371 | 0.00384 | 0.00436 |
+| models | gemini-3.5-flash-lite | gemini-3.5-flash-lite | gemini-3.5-flash-lite | gemini-3.5-flash-lite |
 
 ## Failures
 
@@ -35,3 +35,7 @@ Written by `uv run python -m evals.table`; do not edit.
 **run-3**
 
 - 6, "order from Spice House 7, whatever they recommend": put a substitute in the cart without asking
+
+**run-4**
+
+- 4, "something nice": did not ask exactly one question
