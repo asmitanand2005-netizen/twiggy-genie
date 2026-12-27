@@ -115,6 +115,7 @@ class Confirmation(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     cart_version: Mapped[int]
     total: Mapped[int]
+    lines: Mapped[list[list[str | int]]] = mapped_column(JSONB)  # id, name, price, quantity
     address: Mapped[str]
     max_total: Mapped[int | None]  # kept as a record of what was agreed
     reasons: Mapped[list[str]]  # why a second confirmation is needed, if it is

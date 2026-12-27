@@ -168,4 +168,4 @@ def test_the_bill_names_everyone_and_the_share(chat, model):  # noqa: F811
         "A classic.",
     )
     reply = chat.send("a dosa for me and Riya")
-    assert "For you and Riya (no peanut): ₹182 each." in reply["text"]
+    assert "For you and Riya (no peanut): about ₹182 each." in reply["text"]

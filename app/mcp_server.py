@@ -97,6 +97,9 @@ class TwiggyMCP(MCPServer):
             )
         # Models often send null for "not given".
         arguments = {key: value for key, value in arguments.items() if value is not None}
+        # Pydantic would read false as 0, and a quantity of 0 removes the dish.
+        if wrong := [k for k, v in arguments.items() if isinstance(v, bool) and k != "veg"]:
+            return refusal("invalid_arguments", f"{', '.join(wrong)}: true or false is not valid.")
         try:
             return await super().call_tool(name, arguments, context)
         except Exception as error:

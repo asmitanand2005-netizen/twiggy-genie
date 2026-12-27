@@ -205,7 +205,9 @@ def preview_text(preview: dict[str, Any]) -> str:
     lines.append(f"Delivering to: {preview['address']}")
     if guests := preview["guests"]:
         needs = [describe_guest(guest) for guest in guests]
-        lines.append(f"For you and {', '.join(needs)}: ₹{preview['share_per_person']} each.")
+        exact = preview["share_per_person"] * (len(guests) + 1) == preview["total"]
+        share = f"{'' if exact else 'about '}₹{preview['share_per_person']}"
+        lines.append(f"For you and {', '.join(needs)}: {share} each.")
     reasons = preview["second_confirmation_reasons"]
     lines += [f"Please note: {note}" for note in dict.fromkeys([*reasons, *preview["warnings"]])]
     if not reasons:
@@ -218,6 +220,11 @@ def preview_text(preview: dict[str, Any]) -> str:
 
 
 def receipt_text(placed: dict[str, Any]) -> str:
+    if placed["status"] == "CANCELLED":  # placed and cancelled elsewhere, before this yes
+        return (
+            f"This order was already placed and then cancelled: {placed['order_id']}. "
+            "Nothing new was ordered."
+        )
     return (
         f"Your order is placed. Total ₹{placed['total']}, arriving in about "
         f"{placed['eta_minutes']} minutes. Order number: {placed['order_id']}\n"

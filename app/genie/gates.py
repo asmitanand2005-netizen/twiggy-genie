@@ -57,6 +57,9 @@ def is_yes(text: str) -> bool:
         return False
     words = " ".join(re.findall(r"[a-z]+", text))
     words = _NICE_ENDING.sub(r"\1\2", words)
+    # "Confirm that it looks good" asks for a check. "Confirm, looks good" is a yes.
+    if re.search(r"\bconfirm (?:that|[a-z ]*\b(?:looks|sounds))\b", text):
+        return False
     if not words or not set(words.split()) <= _YES | _AROUND_YES:
         return False
     return bool(set(words.split()) & _YES or _YES_PHRASES.search(words))
@@ -233,6 +236,16 @@ _NOT_A_NAME = set(
     "This That These Those It He She They We You What Which Who Everything Everyone Nothing One "
     "Two Food Dish Mine There Here".split()
 )
+# "Dosa is vegetarian" is about food. Every word in our dish names, and a few more.
+_FOOD_WORDS = set(
+    "aloo bhaji bhature bhel biryani bowl brownie butter chaat chettinad chicken chikki "
+    "chilli chocolate chole coastal combo crab curry custard dabeli dal dosa dum egg fish "
+    "fried fruit fry grilled gulab hakka hyderabadi idli jamun jeera josh kadai kathi khichdi "
+    "kung large lemon makhani manchurian masala medu millet mutton mysore noodle paneer pani "
+    "pao paratha pav peanut prawn puri quinoa rasmalai rava regular rice rogan roll salad "
+    "sambar schezwan special sprout thali tikka upma vada veg naan roti cheese milk pizza "
+    "burger soup".split()
+)
 
 
 def guest_diets_in(text: str) -> dict[str, str]:
@@ -250,7 +263,8 @@ def guest_diets_in(text: str) -> dict[str, str]:
             ends.add(m.end())
     for m in _NAMED.finditer(text):
         is_question = re.match(r"[^.!?\n]*\?", text[m.end() :])  # "Paneer is veg, right?"
-        if m[1] not in _NOT_A_NAME and not is_question and m.end() not in ends:
+        is_person = m[1] not in _NOT_A_NAME and rules.simplify(m[1]) not in _FOOD_WORDS
+        if is_person and not is_question and m.end() not in ends:
             found[m[1]] = m[2]
     return {person: _FULL_DIET.get(diet, diet) for person, diet in found.items()}
 
@@ -267,18 +281,36 @@ _IN_AN_ADDRESS = re.compile(r"\b(?:flat|house|room|door|plot|block|sector|floor|
 _LIFTED = re.compile(r"\b(?:doesn'?t|does not|don'?t|do not|needn'?t|not|forget|ignore)\b[^,.;]*$")
 
 
+# "Is it under 900?" asks about the bill. "Is it possible to get a dosa under 300" does not.
+_ASKS_ABOUT_BILL = re.compile(
+    r"\b(?:is|was|will|does) (?:it|this|that|(?:the|my) (?:total|bill|order|cart))\b"
+    r"(?! possible)[^.!?;]*$"
+)
+_CHANGED_MIND = re.compile(r"\b(?:actually|no|sorry|wait|instead|rather|nahi|nahin|make it)\b")
+
+
 def cap_in(text: str) -> int | None:
     """The most the user will pay for the whole order, if the message says so."""
     text = in_latin_script(text).lower().replace("\u2019", "'")
-    match = query.PRICE_LIMIT.search(text) or query.PRICE_LIMIT_AFTER.search(text)
-    if not match or _PER_ITEM.match(text, match.end()):
+    both = [*query.PRICE_LIMIT.finditer(text), *query.PRICE_LIMIT_AFTER.finditer(text)]
+    caps = [
+        match for match in sorted(both, key=lambda match: match.start()) if _is_cap(text, match)
+    ]
+    if not caps:
         return None
-    if any(
-        not_a_cap.search(text[: match.start()]) for not_a_cap in (_EACH, _IN_AN_ADDRESS, _LIFTED)
-    ):
-        return None
-    cap = query.whole_number(match[1])
-    return cap if SMALLEST_CAP <= cap <= LARGEST_CAP else None
+    # "Under 500, actually 300": the correction counts. Otherwise the first figure does.
+    changed = _CHANGED_MIND.search(text, caps[0].end(), caps[-1].start())
+    return query.whole_number(caps[-1 if changed else 0][1])
+
+
+def _is_cap(text: str, match: re.Match[str]) -> bool:
+    before = text[: match.start()]
+    not_a_cap = (_EACH, _IN_AN_ADDRESS, _LIFTED, _ASKS_ABOUT_BILL)
+    return (
+        SMALLEST_CAP <= query.whole_number(match[1]) <= LARGEST_CAP
+        and not _PER_ITEM.match(text, match.end())
+        and not any(pattern.search(before) for pattern in not_a_cap)
+    )
 
 
 _NUMBER_WORDS = re.compile(

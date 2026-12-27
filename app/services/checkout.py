@@ -42,6 +42,7 @@ def snapshot_of(open_: OpenCart, reasons: list[str]) -> dict[str, Any]:
         "cart_version": open_.cart.version,
         "address": open_.user.address,
         "total": open_.total,
+        "lines": open_.priced_lines,
         "reasons": reasons,
     }
 
@@ -75,6 +76,7 @@ async def preview_order(
             user_id=user_id,
             cart_version=cart.version,
             total=open_.total,
+            lines=open_.priced_lines,
             address=user.address,
             max_total=cart.max_total,
             reasons=reasons,
@@ -132,7 +134,8 @@ async def place_order(user_id: int, confirmation_id: str) -> PlaceOrderResult:
             raise Refusal("address_changed", "Your address changed. Preview again.")
         check_order(open_)
         reasons = _reasons(open_)
-        if (open_.total, reasons) != (confirmation.total, confirmation.reasons):
+        now_shown = (open_.total, open_.priced_lines, reasons)
+        if now_shown != (confirmation.total, confirmation.lines, confirmation.reasons):
             raise Refusal("order_changed", "The order details changed. Preview again.")
 
         if reasons and confirmation.stage == 1:

@@ -35,6 +35,11 @@ class OpenCart:
     def total(self) -> int:
         return self.items_total + rules.DELIVERY_FEE if self.lines else 0
 
+    @property
+    def priced_lines(self) -> list[list[str | int]]:
+        """What the bill shows, line by line. An approval counts only for exactly this."""
+        return [[dish.id, dish.name, dish.price, quantity] for dish, quantity in self.lines]
+
     def over_cap(self) -> str:
         """The sum, so the user can see why the cart is over the limit they set."""
         cap = self.cart.max_total or 0

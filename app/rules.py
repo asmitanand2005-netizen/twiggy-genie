@@ -79,6 +79,14 @@ _BY_LENGTH = sorted(_SYNONYMS, key=len, reverse=True)
 _NO_ALLERGY = re.compile(
     r"(none|no|nil|null|na|n a|nothing|not applicable)?( known)?|no( known)? allerg(y|ie)"
 )
+# Words around an allergen that name no food: "severe peanut allergy", "all dairy products".
+_NOT_A_FOOD = set(
+    "a an the any all my i am im have has is are of to in with from and or for no not free "
+    "allergic allergy allergie allergen intolerant intolerance sensitive sensitivity severe mild "
+    "strong serious product item thing food dish anything everything something contain containing "
+    "based type kind also too please etc avoid without only very just se hai ki ka ke cow "
+    "buffalo raw fresh cooked whole protein powder oil flour solid".split()
+)
 _ALLERGY_FILLER = re.compile(
     r"^(allergic to|allergy to|no|without) | (allergy|allergie|allergic|free|product)$"
 )
@@ -99,13 +107,18 @@ def normalise_allergens(names: Iterable[str]) -> set[str]:
             raise Refusal("unknown_allergen", f"Please write the allergen '{name}' in English.")
         if _NO_ALLERGY.fullmatch(simplify(name)):
             continue
-        for part in re.split(r"[,;/&+]|\band\b|\bor\b", name.lower()):
+        for part in re.split(
+            r"[,;/&+|.\n]|\band\b|\bor\b|\bas well as\b|\bplus\b|\balso\b|\baur\b", name.lower()
+        ):
             found |= _read_allergen(simplify(part))
     return found
 
 
 def _read_allergen(phrase: str) -> set[str]:
-    """Every known word in the phrase, so 'peanut butter' is peanut and dairy."""
+    """Every known word in the phrase, so 'peanut butter' is peanut and dairy.
+
+    A food we do not know is kept as well: dropping it would lose somebody's allergy silently.
+    """
     found: set[str] = set()
     rest = f" {phrase} "
     for word in _BY_LENGTH:
@@ -113,7 +126,7 @@ def _read_allergen(phrase: str) -> set[str]:
             found |= _SYNONYMS[word]
             rest = rest.replace(f" {word} ", "  ")
     if found:
-        return found
+        return found | {word for word in rest.split() if word not in _NOT_A_FOOD}
     unknown = _ALLERGY_FILLER.sub("", phrase)
     return {unknown.replace(" ", "_")} if unknown else set()
 

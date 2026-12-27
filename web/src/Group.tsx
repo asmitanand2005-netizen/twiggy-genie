@@ -45,7 +45,7 @@ export default function Group({ cart, onCart }: { cart: Cart; onCart: (cart: Car
           </ul>
           <p className="quiet">
             Every dish must suit everyone. Guests are for this order only.
-            {cart.share_per_person && ` Split equally: ₹${cart.share_per_person} each.`}
+            {cart.share_per_person && ` Split equally: about ₹${cart.share_per_person} each.`}
           </p>
         </>
       )}
