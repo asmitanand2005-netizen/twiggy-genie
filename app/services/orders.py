@@ -77,7 +77,7 @@ async def list_orders(user_id: int, limit: int = 20) -> list[OrderResult]:
 
 async def cancel_order(user_id: int, order_id: str) -> OrderResult:
     async with transaction() as db:
-        order = await _own_order(db, user_id, order_id)
+        order = await _own_order(db, user_id, order_id, lock=True)
         now = datetime.now(UTC)
         if order.cancelled_at is None:  # cancelling twice is harmless
             if not can_cancel(order, now):
@@ -90,13 +90,10 @@ async def cancel_order(user_id: int, order_id: str) -> OrderResult:
         return await describe(db, order)
 
 
-async def _own_order(db: AsyncSession, user_id: int, order_id: str) -> Order:
+async def _own_order(db: AsyncSession, user_id: int, order_id: str, lock: bool = False) -> Order:
     """Someone else's order gets the same answer as one that does not exist."""
-    order = await db.scalar(
-        select(Order)
-        .where(Order.id == order_id.strip(), Order.user_id == user_id)
-        .with_for_update()
-    )
+    statement = select(Order).where(Order.id == order_id.strip(), Order.user_id == user_id)
+    order = await db.scalar(statement.with_for_update() if lock else statement)
     if order is None:
         raise Refusal("order_not_found", "You have no order with that id.")
     return order

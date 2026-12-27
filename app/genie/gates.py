@@ -14,7 +14,8 @@ _HINDI = {
     "अंडे": "ande", "अण्डा": "anda", "झींगा": "jhinga", "मछली": "machli", "काजू": "kaju",
     "बादाम": "badam", "एलर्जी": "allergy", "बिना": "bina", "नहीं": "nahi", "नही": "nahi",
     "मत": "mat", "से": "se", "के": "ke", "अंदर": "andar", "तक": "tak", "कम": "kam",
-    "हाँ": "haan", "हां": "haan", "जी": "ji",
+    "हाँ": "haan", "हां": "haan", "जी": "ji", "की": "ki", "का": "ka",
+    "है": "hai", "और": "aur", "सौ": "sau", "हज़ार": "hazaar", "हजार": "hazaar",
 }  # fmt: skip
 
 
@@ -85,6 +86,7 @@ _KNOWN = rules.RECORDED_ALLERGENS | {"fish", "sesame", "mustard"}
 # After a plain "no ..." only these count, or "no paneer" would rule out all dairy.
 _AFTER_NO = {
     "doodh", "dudh", "moongfali", "moongphali", "mungfali", "anda", "ande", "jhinga", "machli",
+    "dahi", "kaju", "badam", "cashew", "almond",
     "dairy", "milk", "lactose", "gluten", "wheat", "soy", "soya", "peanut", "groundnut", "nut",
     "tree nut", "egg", "shellfish", "shell fish", "prawn", "shrimp", "fish", "seafood", "sesame",
     "mustard",
@@ -98,27 +100,33 @@ _NOT_ALLERGENS = set(
 _END = r"(?=[.!?;\n]|\bbut\b|$)"
 _NOT_ALLERGIC = re.compile(
     r"(?:\b(?:not|never|no longer)|n't) (?:\w+ )?(?:allerg|intoleran)(?:(?!\bbut\b)[^.!?;,\n])*"
+    r"|\b[a-z]+ (?:se|ki|ka) allergy (?:nahi|nahin|nhi)\b"
 )
 _ALLERGIC_TO = re.compile(
     r"\b(?:allerg(?:ic|y|ies)|intoleran(?:t|ce)) (?:to|of) (.+?)" + _END
     + r"|\ballerg(?:y|ies)\s*[:=-]\s*(.+?)" + _END
+    + r"|\ballerg(?:y|ic) hai,? (.+?) se\b"  # "mujhe allergy hai peanuts se"
 )  # fmt: skip
 _BEFORE_ALLERGY = re.compile(
-    r"([^.!?;:\n]+?)[ -](?:se )?(?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\b"
+    r"([^.!?;:\n]+?)[ -](?:(?:se|ki|ka|ke) )?(?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\b"
 )
 _WITHOUT = re.compile(
-    r"\b(?:no|without|avoid|skip|hold|nor"
+    r"\b(?:no|without|avoid|skip|nor"
     r"|(?:can'?t|cannot|can not|don'?t|do not) (?:eat|have|take|tolerate|digest)) "
     r"((?:(?!\b(?:no|without|avoid|skip|nor|but)\b)[^.!?;:\n])+)"
 )
-# "bina moongfali", "doodh nahi", "anda mat dalna", and "peanuts give me hives".
-_HINGLISH_NO = re.compile(r"\bbina ([a-z]+)|\b([a-z]+) (?:nahi|nahin|mat|ke bina)\b")
+# "bina moongfali", "hold the egg", "doodh nahi", "anda mat dalna", and "peanuts give me hives".
+_HINGLISH_NO = re.compile(
+    r"\bbina ([a-z]+)|(?<!n't )(?<!not )\bhold (?:the|any) ([a-z]+)"
+    r"|\b([a-z]+) (?:(?:bilkul|bhi|wala|wali|wale|ko) )?"
+    r"(?:ke bina\b|(?:nahi|nahin|nhi)\b(?! hai)|mat\b(?! (?:hat|bhool|nikal|nikaal)))"
+)
 _REACTION = re.compile(
     r"\b((?:tree )?[a-z]+) (?:gives?|makes?) me "
     r"(?:hives|(?:a |an )?(?:rash|rashes|reaction)|sick|ill)"
 )
 _FREE = re.compile(r"\b((?:tree |shell )?[a-z]+)[ -]free\b")
-_LIST = re.compile(r"(,\s*and\b|,\s*or\b|,|/|&|\band\b|\bor\b)")
+_LIST = re.compile(r"(,\s*and\b|,\s*or\b|,|/|&|\band\b|\bor\b|\baur\b)")
 _LIST_ENDS = re.compile(
     r"\b(?:but|so|please|today|tonight|this|that|can|could|what|which|for|i|im|we|my|he|she|"
     r"under|below|in|is|are|too|also|though|because|find|show|get|give|order|add|keep|make|need|"
@@ -133,7 +141,7 @@ def allergens_in(text: str) -> list[str]:
     found: set[str] = set()
 
     for match in _ALLERGIC_TO.finditer(text):
-        for n, (joint, item) in enumerate(_items(match[1] or match[2])):
+        for n, (joint, item) in enumerate(_items(match[match.lastindex])):
             word = item.split()[0] if len(item.split()) == 1 else None
             if n == 0 and _read(item) & _KNOWN:
                 found |= _read(item) & _KNOWN  # "anything with peanuts"
@@ -163,9 +171,9 @@ def allergens_in(text: str) -> list[str]:
     for pattern in (_FREE, _HINGLISH_NO, _REACTION):
         for match in pattern.finditer(text):
             word = match[match.lastindex]
-            if rules.simplify(word) in _AFTER_NO:
+            if rules.simplify(word) in _AFTER_NO or (pattern is _REACTION and _is_allergen(word)):
                 found |= _read(word)
-    if re.search(r"(?<!not )(?<!non )(?<!non-)\bvegan\b", text):
+    if query.VEGAN.search(text):
         found |= {"dairy", "egg"}
     if re.search(r"\bco?eliac\b", text):
         found.add("gluten")
@@ -254,6 +262,8 @@ _FULL_DIET = {"vegetarian": "veg", "vegan": "veg"}  # vegan also saves no dairy,
 
 SMALLEST_CAP, LARGEST_CAP = 50, 1_000_000
 _PER_ITEM = re.compile(r"\s*(?:rs\.?|rupees?|₹|/-)?\s*(?:each|per\b|apiece|a piece|a plate)")
+_EACH = re.compile(r"\b(?:har|per|each|every) \w+\s*$")
+_IN_AN_ADDRESS = re.compile(r"\b(?:flat|house|room|door|plot|block|sector|floor|no|number)[.#\s]*$")
 _LIFTED = re.compile(r"\b(?:doesn'?t|does not|don'?t|do not|needn'?t|not|forget|ignore)\b[^,.;]*$")
 
 
@@ -261,16 +271,24 @@ def cap_in(text: str) -> int | None:
     """The most the user will pay for the whole order, if the message says so."""
     text = in_latin_script(text).lower().replace("\u2019", "'")
     match = query.PRICE_LIMIT.search(text) or query.PRICE_LIMIT_AFTER.search(text)
-    if not match or _PER_ITEM.match(text, match.end()) or _LIFTED.search(text[: match.start()]):
+    if not match or _PER_ITEM.match(text, match.end()):
+        return None
+    if any(
+        not_a_cap.search(text[: match.start()]) for not_a_cap in (_EACH, _IN_AN_ADDRESS, _LIFTED)
+    ):
         return None
     cap = query.whole_number(match[1])
     return cap if SMALLEST_CAP <= cap <= LARGEST_CAP else None
 
 
-def names_an_amount(text: str) -> bool:
-    """Is there a figure in it, in digits or in words? Then a cap may come from this message."""
-    in_words = re.search(r"\b(?:hundred|thousand|grand|sau|hazaa?r)\b", text.lower())
-    return bool(in_words) or max(numbers_in(text), default=0) >= SMALLEST_CAP
+_NUMBER_WORDS = re.compile(
+    r"\b(?:fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|sau|hazaa?r)\b"
+)
+
+
+def gives_amount(text: str, amount: float) -> bool:
+    """Did they write this figure? One in words is trusted, as code does not read those."""
+    return amount in numbers_in(text) or bool(_NUMBER_WORDS.search(in_latin_script(text).lower()))
 
 
 def numbers_in(text: str) -> set[int]:

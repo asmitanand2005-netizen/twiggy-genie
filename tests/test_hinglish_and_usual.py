@@ -42,6 +42,24 @@ def test_hindi_names_of_allergens(word, allergen):
         ("koi baat nahi", []),
         ("paneer nahi, chicken do", []),
         ("anda curry do", []),
+        # Found by the review.
+        ("mujhe peanut ki allergy hai", ["peanut"]),
+        ("मुझे मूंगफली की एलर्जी है", ["peanut"]),
+        ("mujhe allergy hai peanuts se", ["peanut"]),
+        ("peanut aur doodh se allergy hai", ["dairy", "peanut"]),
+        ("kaju nahi", ["tree_nut"]),
+        ("bina dahi ke", ["dairy"]),
+        ("cashews give me hives", ["tree_nut"]),
+        ("doodh bilkul nahi", ["dairy"]),
+        ("doodh nhi", ["dairy"]),
+        ("moongfali wala mat dena", ["peanut"]),
+        ("mujhe peanut se allergy nahi hai", []),
+        ("egg nahi hai kya?", []),
+        ("egg mat hatana", []),
+        ("don't hold the egg", []),
+        ("hold on, fish and chips", []),
+        ("I'm not a vegan", []),
+        ("main vegan nahi hoon", []),
     ],
 )
 def test_allergies_in_everyday_words(text, found):
@@ -67,6 +85,15 @@ def test_allergies_in_everyday_words(text, found):
         ("300 max each", None),
         ("my budget is not a problem", None),
         ("from Dosa Express 2 tak", None),
+        ("500 se kam nahi", None),
+        ("budget 500 se zyada hai", None),
+        ("deliver to flat 302 Max Towers", None),
+        ("har dish 300 tak", None),
+        ("per person 300 max", None),
+        ("ek biryani 300 ke andar", 300),
+        ("at most 2 dosas", None),
+        ("300 max please", 300),
+        ("300 or more", None),
     ],
 )
 def test_caps_in_everyday_words(text, cap):
@@ -81,6 +108,11 @@ def test_hindi_yes(text):
 @pytest.mark.parametrize("text", ["bilkul nahi", "haan par bina pyaaz", "नहीं", "हाँ लेकिन", "bhai"])
 def test_not_a_hindi_yes(text):
     assert not gates.is_yes(text)
+
+
+def test_searches_that_are_not_limits():
+    assert read("at most 2 dosas").max_price is None
+    assert read("non-vegan pizza").exclude_allergens == []
 
 
 def test_vegan_is_veg_without_dairy_and_egg():
@@ -112,6 +144,21 @@ def test_a_cap_in_other_words_is_allowed(twiggy, model, words):
     model.says(call("preview_order", max_total=500), "What would you like?")
     chat.send(words)
     assert chat.user.call("view_cart").data["max_total"] == 500
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "given"),
+    [
+        ("dosa for two", 300, False),
+        ("deliver to flat 302", 300, False),
+        ("I have 1.2k", 1200, True),
+        ("keep it under ninety rupees", 90, True),
+        ("मेरे पास पाँच सौ हैं", 500, True),
+        ("Shall I raise your limit to ₹564?", 564, True),
+    ],
+)
+def test_who_gave_the_figure(text, amount, given):
+    assert gates.gives_amount(text, amount) == given
 
 
 # --- Nothing is cheap enough ---

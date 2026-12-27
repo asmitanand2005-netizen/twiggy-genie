@@ -195,8 +195,10 @@ at 25 km/h, to the user's city centre.
 ## Known limits
 
 - In a group order everyone shares every dish. One person cannot have their own.
-- Code notices a guest's diet in common English wordings ("my wife is jain"). For others, and for
-  messages in Hindi script, we rely on the model to call the tool. The user's own profile always holds.
+- Code notices a guest's diet in common English wordings ("my wife is jain"). For others we rely
+  on the model to call the tool. The user's own profile always holds.
+- The same goes for allergies and limits typed in the chat: code reads common English, Hinglish and
+  Hindi wordings, and the model covers the rest. Allergies saved in the profile never depend on this.
 - Any MCP client can approve its own preview, or raise its own spending cap (see above).
 - Genie reads the user's recent orders directly. No tool lists them, so other assistants cannot.
 - `/api/eval/token` is open to everyone, because the brief asks for it. It only creates new test users.
@@ -206,4 +208,5 @@ at 25 km/h, to the user's city centre.
 - Addresses are not looked up on a map, so delivery time is to the city centre. A dish from another city
   can be ordered: the cart warns about it but does not refuse.
 - Wrong passwords are counted in memory, so a restart clears the count.
-- Order status on the Orders page refreshes every 20 seconds. It is not pushed into the chat.
+- Order status is pushed into the chat with server-sent events. The server looks at the order every
+  three seconds while someone watches. The Orders page itself refreshes every 20 seconds.

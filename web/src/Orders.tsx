@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { call, followOrder, type Order } from "./api";
+import { ApiError, call, followOrder, type Order } from "./api";
 
 const STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const NAMES: Record<string, string> = {
@@ -42,10 +42,12 @@ export function LiveOrder({ id }: { id: string }) {
     let timer: number | undefined;
     const follow = () =>
       followOrder(id, setOrder, leaving.signal)
-        .catch(() => {}) // the receipt above is still true
-        .finally(() => {
-          // The connection dropped. Connect again, unless the user has left this page.
-          if (!leaving.signal.aborted) timer = window.setTimeout(follow, 5_000);
+        .catch((error) => error as Error) // the receipt above is still true
+        .then((error) => {
+          // Logged out, or not their order: asking again will not help.
+          const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+          // Otherwise the connection dropped. Connect again, unless they have left this page.
+          if (!refused && !leaving.signal.aborted) timer = window.setTimeout(follow, 5_000);
         });
     follow();
     return () => {

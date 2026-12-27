@@ -22,22 +22,26 @@ _FILLER = set(
 _MINUTES = re.compile(r"\b(?:in|under|within|below)\s+(\d+)\s*min\w*")
 # "under 1,200" and "under 1.5k", but not "under 300 calories" or "within 60 to 90 minutes".
 PRICE_LIMIT = re.compile(
-    r"\b(?:under|below|within|upto|up to|less than|(?:no|not) more than|at most|max(?:imum)?"
-    r"|budget(?: is| of)?)\s*(?:₹|rs\.?|inr)?\s*"
+    r"\b(?:under|below|within|upto|up to|less than|(?:at most|(?:no|not) more than)(?!\s+\d\b)"
+    r"|max(?:imum)?|budget(?: is| of)?)\s*(?:₹|rs\.?|inr)?\s*"
     r"((?>\d+(?:,\d+)*(?:\.\d+)?(?:\s*k\b)?))"
     r"(?!\s*(?:(?:k?cal|g|gms?|gram|kg|m|km|met(?:er|re)|kilomet|min|hour|hr|sec|star)s?\w*\b"
-    r"|(?:to|-)\s*\d))"
+    r"|(?:to|-)\s*\d|(?:rs\.?|rupees?|rupaye)?\s*(?:se (?:zyada|jyada|upar)|or more)\b))"
 )
 # "300 max", "₹300 or less" and Hinglish: "300 ke andar", "300 tak", "300 se kam".
 PRICE_LIMIT_AFTER = re.compile(
     r"\b(\d[\d,]{2,}|\d+(?:\.\d+)?\s*k)\s*(?:₹|rs\.?|rupees?|rupaye|/-)?\s*"
     r"(?:ke andar|ke under|tak\b|se kam|max(?:imum)?\b|or less|or under)"
+    r"(?!\s+(?:nahi|nahin|nhi|towers?|road|street|nagar|building|apartments?|heights|plaza)\b)"
 )
 _NOT_SPICY = re.compile(r"\b(?:non|not|less|no)[\s-]+(?:too |very |so )?spicy\b|\bmild\b")
 _SPICY = re.compile(r"\b(?:spicy|hot)\b")
 _NON_VEG = re.compile(r"\bnon[\s-]*veg(?:etarian)?\b")
 _VEG = re.compile(r"\b(?:pure[\s-]+)?veg(?:etarian)?\b(?!\s+(?:thali|dum|hakka|manchurian))")
-_VEGAN = re.compile(r"\bvegan\b")
+VEGAN = re.compile(
+    r"(?<!\bno )(?<!\bnon )(?<!\bnon-)(?<!\bnot )(?<!\bnot a )(?<!n't )"
+    r"\bvegan\b(?! (?:nahi|nahin|nhi)\b)"
+)
 _JAIN = re.compile(r"\bjain\b")
 _WITHOUT = re.compile(
     r"\b(?:no|without|allergic to)\s+((?:tree\s+)?\w+)|\b((?:tree\s+)?\w+)[\s-]+free\b"
@@ -96,7 +100,7 @@ def read(text: str) -> Query:
         query.veg_type = "nonveg"
     elif take(_VEG):
         query.veg_type = "veg"
-    if take(_VEGAN):
+    if take(VEGAN):
         query.veg_type = "veg"
         query.exclude_allergens += ["dairy", "egg"]
     query.jain = take(_JAIN) is not None

@@ -9,6 +9,9 @@ can be wrong; the backend refuses.
 **Live:** https://twiggy-genie-gq13.onrender.com (MCP endpoint: `/mcp`). It runs on a free server, so
 the first page can take up to a minute if nobody has used it for a while.
 
+**Quickest look:** press "Try it without an account" on the first page. You become a new guest, a
+vegetarian in Bengaluru with a peanut allergy, which you can change on the Account page.
+
 How it works, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Things to ask Genie:
@@ -16,6 +19,7 @@ Things to ask Genie:
 - "a Mysore Masala Dosa from Chaat Hub 1", then "make it two", then "yes"
 - "something spicy under ₹300 in 30 minutes, no peanuts"
 - "six Mysore Masala Dosas from Chaat Hub 1", which is above ₹2,000, so it asks you twice
+- "bhai kuch spicy khana hai 300 ke andar, peanut nahi chahiye"
 - "dinner for me and Riya, Riya is jain and allergic to peanuts, under ₹500"
 
 Also on the site:
@@ -30,7 +34,11 @@ Also on the site:
 - **Suggestions** that suit the time of day and the weather in your city, checked first against your diet
   and allergies. Weather data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). We send it only the
   city centre, never your address.
-- **Live order status** in the chat, and a light and a dark theme.
+- **Your usual.** Once you have ordered the same thing twice, ask for "my usual", or say "something
+  nice" and Genie offers it. It is worked out from your past orders; nothing extra is stored.
+- **Hinglish.** Common Hinglish and Hindi wordings for allergies, spending limits and "yes" are read
+  by code, like the English ones.
+- **Live order status**, pushed into the chat as it changes, and a light and a dark theme.
 
 ## Run it locally
 

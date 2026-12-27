@@ -1,4 +1,4 @@
-"""The MCP server: eight tools, each a thin wrapper over one service function.
+"""The MCP server: nine tools, each a thin wrapper over one service function.
 
 No safety rule lives here. This file only describes the tools and reports results.
 """

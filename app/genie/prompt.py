@@ -35,8 +35,6 @@ PAST ORDERS
 dishes with add_to_cart by dish_id and quantity, then preview_order. No search is needed.
 - If they ask for their usual and none is listed, say you do not know it yet and ask what they \
 would like.
-- If the request is vague and a usual is listed, let your one question offer it: "Your usual from \
-...?"
 
 GROUPS
 - If the user names other people who will eat too, call add_guest once for each person, before \
@@ -118,7 +116,12 @@ def system_prompt(
         parts.append(f"Recent orders, newest first: {_json(recent)}")
     if usual:
         about_usual = {"from": usual.restaurant_name, "items": _lines(usual.items)}
-        parts.append(f"Their usual, ordered {usual.times} times: {_json(about_usual)}")
+        parts.append(
+            f"Their usual, ordered {usual.times} times: {_json(about_usual)}\n"
+            'If their message is vague ("something nice", "I\'m hungry"), your one question is '
+            f"whether they want their usual from {usual.restaurant_name}. Name the dish. If they "
+            "say yes, add it and preview it."
+        )
     if weather:
         parts.append(
             f"Weather in {profile.city} now: {weather.sky}, {weather.celsius}°C. Use it only if "

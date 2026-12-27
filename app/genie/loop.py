@@ -256,7 +256,7 @@ class Turn:
             problem = "Not available: the user's latest message did not ask for this."
         elif call.name in READS and key in self.answered:
             problem = "You already have this answer above. Change the search, or reply now."
-        elif call.arguments.get("max_total") is not None and not self._user_gave_a_figure():
+        elif self._invents_cap(call.arguments):
             problem = "The user gave no spending cap, so do not set one. Call again without it."
         elif self._raises_cap(call.arguments):
             problem = (
@@ -289,11 +289,20 @@ class Turn:
             else:
                 yield event
 
-    def _user_gave_a_figure(self) -> bool:
-        said = [m.text for m in self.past.messages if m.role == "user"]
-        return "budget" in self.message.lower() or any(
-            gates.names_an_amount(text) for text in [*said, self.message]
-        )
+    def _invents_cap(self, arguments: dict[str, Any]) -> bool:
+        """A cap must be a figure the user wrote, agreed to, or their own usual budget."""
+        wanted = arguments.get("max_total")
+        if wanted is None or wanted == self.cap:
+            return False
+        try:
+            wanted = float(wanted)
+        except (TypeError, ValueError):
+            return False  # the server explains what is wrong with it
+        said = [self.message, *(m.text for m in self.past.messages if m.role == "user")]
+        if gates.is_yes(self.message) and self.past.messages:
+            said.append(self.past.messages[-1].text)
+        agreed = any(gates.gives_amount(text, wanted) for text in said)
+        return not agreed and "budget" not in self.message.lower()
 
     def _raises_cap(self, arguments: dict[str, Any]) -> bool:
         wanted = arguments.get("max_total")

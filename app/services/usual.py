@@ -39,6 +39,9 @@ async def find(user_id: int) -> Usual | None:
         dishes = await catalog.dishes_of(db, Dish.id.in_(ids))
         avoid, diet = catalog.avoided_allergens(user, cart), catalog.shared_diet(user, cart)
         possible = all(
-            d.restaurant.is_open and not rules.why_unsafe(d, diet, avoid) for d in dishes
+            dish.restaurant.is_open
+            and dish.restaurant.city == user.city
+            and not rules.why_unsafe(dish, diet, avoid)
+            for dish in dishes
         )
     return usual if possible else None

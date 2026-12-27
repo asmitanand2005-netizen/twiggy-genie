@@ -165,6 +165,16 @@ export default function Chat(props: {
     setProblem("");
   };
 
+  // Follow each order under its latest message only, and the newest four: a browser allows
+  // about six open connections to one site.
+  const latest = new Map<string, number>();
+  messages.forEach(({ order }, n) => {
+    if (!order) return;
+    latest.delete(order.order_id);
+    latest.set(order.order_id, n);
+  });
+  const followed = new Set([...latest.values()].slice(-4));
+
   return (
     <div className="chat">
       <div className="messages" aria-live="polite">
@@ -219,7 +229,7 @@ export default function Chat(props: {
                     : `Yes, order for ₹${preview.total}`}
                 </button>
               )}
-              {message.order && <LiveOrder id={message.order.order_id} />}
+              {message.order && followed.has(n) && <LiveOrder id={message.order.order_id} />}
               {message.trace.length > 0 && <Trace steps={message.trace} />}
             </article>
           );
