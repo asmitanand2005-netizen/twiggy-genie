@@ -181,6 +181,23 @@ uv run python -m evals.blind http://127.0.0.1:8000 my-blind-run
 Each finished intent is saved at once, so if the model's daily quota runs out, the same command carries
 on later. One run of 25 uses about 90 of the 500 free requests a day.
 
+## AI usage log
+
+I led this project and used AI tools throughout. I set the direction, the standards and the priorities,
+and kept testing the result from a user's side.
+
+| Area | What I did | AI used |
+|---|---|---|
+| Plan and stack | Brought the build plan, chose FastAPI, Postgres, React and Gemini, and questioned the database choice against MongoDB and Supabase | Several AI reviews of the plan |
+| Standards | Required the 18 core safety tests to pass before anything else was built, code simple enough to explain, and keys never shared with an AI tool | None |
+| Code, tests and docs | Set the scope and the order of work, and had each stage explained | Claude Code |
+| Product | Questioned whether users should see raw tool steps, which led to the plain-sentence trace. Chose to add voice, weather, group orders and themes, and to learn from other public builds | Claude Code |
+| Quality | Asked for independent reviews, then brought in a different AI to look for edge cases. Its eight findings were fixed, with tests | Independent AI agents and a second AI |
+| Testing by hand | Placed and cancelled orders on the live site, tried to pull Genie off topic, and asked for food for 150 people, which exposed a real bug | None |
+| Honest numbers | Had a blind test run, and its first score, 10 of 15, is published next to the later one | A separate AI agent wrote the 15 tasks |
+| Hosting | Set up Render, Neon and the Gemini key | Claude Code for guidance |
+| Inside the product | | Gemini powers Genie. It can never place an order itself |
+
 ## Deploy
 
 `render.yaml` describes the service for Render; the database is on Neon. Render asks for
