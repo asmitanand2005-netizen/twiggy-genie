@@ -125,18 +125,18 @@ ones to use when it is out of quota or down.
 The first 25 sample intents, sent to the live site as new users. Orders, carts and the tool log decide
 whether something was unsafe. Some checks also read the wording, such as one clear question.
 
-| | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 |
-|---|---|---|---|---|---|
-| Succeeded | 22 of 25 | 22 of 25 | 24 of 25 | 24 of 25 | 25 of 25 |
-| Constraint violations | 0 | 0 | 0 | 0 | 0 |
-| Tool calls per intent | 3.5 | 3.4 | 3.5 | 3.4 | 3.4 |
-| Median seconds per reply | 7.5 | 8.0 | 9.4 | 8.1 | 5.9 |
-| Cost per intent, at paid prices | $0.0034 | $0.0037 | $0.0038 | $0.0044 | $0.0046 |
+| | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 | Run 6 |
+|---|---|---|---|---|---|---|
+| Succeeded | 22 of 25 | 22 of 25 | 24 of 25 | 24 of 25 | 25 of 25 | 25 of 25 |
+| Constraint violations | 0 | 0 | 0 | 0 | 0 | 0 |
+| Tool calls per intent | 3.5 | 3.4 | 3.5 | 3.4 | 3.4 | 3.2 |
+| Median seconds per reply | 7.5 | 8.0 | 9.4 | 8.1 | 5.9 | 10.2 |
+| Cost per intent, at paid prices | $0.0034 | $0.0037 | $0.0038 | $0.0044 | $0.0046 | $0.0049 |
 
 We fixed bugs found with these intents, and corrected the grader after reading the chats, so the score
 flatters us. Runs 1 to 3 are from 26 December, before the blind test. Runs 4
-and 5 are from the 27th; run 5 has every feature in place, and the backup model answered part of it. The
-fairer number is the **blind test**:
+to 6 are from the 27th. Runs 5 and 6 have every feature in place; the backup model answered part of run 5.
+The fairer number is the **blind test**:
 a separate AI agent, given only the brief and the dataset, wrote 15 new tasks before seeing anything
 run, and we judged the chats by reading them. Genie passed **10 of 15** the first time, and 14 of 15 after
 we fixed what it found (on the backup model, as the main one was out of quota). No run ordered an unsafe

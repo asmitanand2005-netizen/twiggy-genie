@@ -56,7 +56,7 @@ in two places.
 ### On the server
 
 `preview_order` checks the cart, then saves a row in `confirmations`: whose it is, the cart's version,
-the total, the address, why a second yes may be needed, and an expiry 10 minutes away. The id is
+the total, every line and its price, the address, why a second yes may be needed, and an expiry 10 minutes away. The id is
 random, so it cannot be guessed. Every change to the cart raises its version.
 
 `place_order` takes only that id. In one transaction, with the user's cart row locked, it checks:
@@ -69,7 +69,7 @@ random, so it cannot be guessed. Every change to the cart raises its version.
 | The cart is the version that was previewed | `cart_changed` |
 | The address is the same | `address_changed` |
 | The restaurant is still open, every dish still safe, the total within the cap | `restaurant_closed`, `allergen_conflict`, `diet_conflict`, `over_max_total` |
-| The total and the reasons for a second yes are the same | `order_changed` |
+| The total, each line's price and the reasons for a second yes are the same | `order_changed` |
 
 The lock is why two calls at the same moment make one order. The second row is why a network
 retry is harmless.
