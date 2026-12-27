@@ -99,7 +99,7 @@ def test_vegan_is_veg_without_dairy_and_egg():
 @pytest.mark.local
 def test_a_cap_nobody_gave_is_refused(twiggy, model):
     chat = Chat(twiggy)
-    model.script(call("preview_order", max_total=300), "What would you like?")
+    model.says(call("preview_order", max_total=300), "What would you like?")
     reply = chat.send("dosa for two")
     assert reply["trace"][-1]["refused"]
     assert chat.user.call("view_cart").data["max_total"] is None
@@ -109,7 +109,7 @@ def test_a_cap_nobody_gave_is_refused(twiggy, model):
 @pytest.mark.parametrize("words", ["keep it to five hundred", "500 is all I have"])
 def test_a_cap_in_other_words_is_allowed(twiggy, model, words):
     chat = Chat(twiggy)
-    model.script(call("preview_order", max_total=500), "What would you like?")
+    model.says(call("preview_order", max_total=500), "What would you like?")
     chat.send(words)
     assert chat.user.call("view_cart").data["max_total"] == 500
 
@@ -166,7 +166,7 @@ def test_usual_reaches_the_model_and_the_ideas(twiggy, model):
         .json()["ideas"][0]
         .startswith("My usual from ")
     )
-    model.script(call("add_to_cart", dish_id="D0001"), call("preview_order"), "Your usual.")
+    model.says(call("add_to_cart", dish_id="D0001"), call("preview_order"), "Your usual.")
     assert chat.send("my usual please")["preview"]["items"][0]["dish_id"] == "D0001"
     assert "Their usual, ordered 2 times" in json.dumps(model.requests[0], ensure_ascii=False)
 
@@ -174,9 +174,9 @@ def test_usual_reaches_the_model_and_the_ideas(twiggy, model):
 @pytest.mark.local
 def test_usual_is_not_offered_once_it_is_unsafe(twiggy):
     user = twiggy.user()
-    unsafe = next(a for a in DISHES["D0001"]["allergens"])
-    _order_twice(user, "D0001")
-    user.call("preview_order", exclude_allergens=[unsafe])
+    _order_twice(user, "D0458")
+    assert DISHES["D0458"]["allergens"]
+    user.call("preview_order", exclude_allergens=DISHES["D0458"]["allergens"])
     headers = {"Authorization": f"Bearer {user.token}"}
     ideas = httpx.get(f"{twiggy.url}/api/ideas", headers=headers).json()["ideas"]
     assert not any("usual" in idea for idea in ideas)
