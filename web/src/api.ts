@@ -76,7 +76,9 @@ export type Step = {
   arguments: Record<string, unknown>;
   ok?: boolean; // missing while the call is still running
   ms?: number;
-  summary?: string;
+  summary?: string; // one plain sentence
+  refused?: boolean;
+  detail?: string;
 };
 
 export type Message = {

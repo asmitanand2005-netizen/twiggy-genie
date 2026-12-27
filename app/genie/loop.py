@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app import rules
-from app.genie import gates, history, prompt, replies
+from app.genie import gates, history, prompt, replies, steps
 from app.genie import tools as mcp_tools
 from app.genie.model import Model, ModelUnavailable, ToolCall
 from app.genie.tools import Toolbox, ToolResult, open_toolbox
@@ -59,13 +59,15 @@ class Turn:
         started = time.perf_counter()
         result = await self.tools.call(name, arguments)
         self._remember(name, result)
+        summary, refused = steps.describe(name, arguments, result.data)
         entry = {
             "call_id": call_id,
             "name": name,
             "arguments": arguments,
             "ok": result.ok,
             "ms": round((time.perf_counter() - started) * 1000),
-            "summary": _summary(name, result),
+            "summary": summary,
+            "refused": refused,
         }
         self.trace.append(entry)
         yield {"type": "tool_end", **entry}
@@ -245,7 +247,9 @@ class Turn:
                 "arguments": call.arguments or {},
                 "ok": False,
                 "ms": 0,
-                "summary": problem,
+                "summary": "Genie's own checks skipped this step",
+                "refused": True,
+                "detail": problem,
             }
             self.trace.append(entry)
             yield {"type": "tool_end", **entry}
@@ -346,19 +350,3 @@ async def run(
     await history.finish_turn(past, reply["text"], data, pending)
     yield reply
     yield {"type": "done", "usage": data.get("usage")}
-
-
-def _summary(name: str, result: ToolResult) -> str:
-    """One line for the tool trace."""
-    data = result.data
-    if not result.ok:
-        return data.get("message", "Refused")
-    if name == "search_restaurants":
-        return f"{data['count']} restaurants found"
-    if name == "get_menu":
-        return f"{len(data['dishes'])} safe dishes, {data['hidden_dish_count']} hidden"
-    if name in ("add_to_cart", "view_cart"):
-        return f"{sum(i['quantity'] for i in data['items'])} items, ₹{data['total']}"
-    if name == "preview_order":
-        return f"₹{data['total']}, waiting for a yes"
-    return data["status"]

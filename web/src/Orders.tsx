@@ -11,6 +11,45 @@ const NAMES: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+/** The bar and the words that say how far an order is. */
+export function Progress({ order }: { order: Order }) {
+  const stage = STAGES.indexOf(order.status);
+  return (
+    <>
+      {stage >= 0 && (
+        <div className="progress" aria-hidden="true">
+          {STAGES.map((name, n) => (
+            <span key={name} className={n <= stage ? "done" : ""} />
+          ))}
+        </div>
+      )}
+      <p>
+        <strong>{NAMES[order.status]}</strong>
+        {order.minutes_left > 0 && `, about ${order.minutes_left} minutes left`}
+      </p>
+    </>
+  );
+}
+
+/** One order inside the chat. It keeps itself up to date until the order is finished. */
+export function LiveOrder({ id }: { id: string }) {
+  const [order, setOrder] = useState<Order | null>(null);
+  const finished = order?.status === "DELIVERED" || order?.status === "CANCELLED";
+
+  useEffect(() => {
+    if (finished) return;
+    const refresh = () =>
+      call<Order[]>("/orders")
+        .then((all) => setOrder(all.find((o) => o.order_id === id) ?? null))
+        .catch(() => {}); // the receipt above is still true, so try again next time
+    refresh();
+    const timer = setInterval(refresh, 20_000);
+    return () => clearInterval(timer);
+  }, [id, finished]);
+
+  return order && <div className="live-order"><Progress order={order} /></div>;
+}
+
 export default function Orders() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [problem, setProblem] = useState("");
@@ -49,26 +88,14 @@ export default function Orders() {
       )}
       {orders?.length === 0 && <p className="quiet">No orders yet.</p>}
       <ul className="orders">
-        {orders?.map((order) => {
-          const stage = STAGES.indexOf(order.status);
-          return (
+        {orders?.map((order) => (
             <li key={order.order_id}>
               <div className="order-head">
                 <h2>{order.restaurant_name}</h2>
                 <strong>₹{order.total}</strong>
               </div>
               <p>{order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
-              {stage >= 0 && (
-                <div className="progress" aria-hidden="true">
-                  {STAGES.map((name, n) => (
-                    <span key={name} className={n <= stage ? "done" : ""} />
-                  ))}
-                </div>
-              )}
-              <p>
-                <strong>{NAMES[order.status]}</strong>
-                {order.minutes_left > 0 && `, about ${order.minutes_left} minutes left`}
-              </p>
+              <Progress order={order} />
               <p className="quiet">
                 {new Date(order.placed_at).toLocaleString("en-IN", {
                   dateStyle: "medium",
@@ -80,8 +107,7 @@ export default function Orders() {
                 <button onClick={() => cancel(order.order_id)}>Cancel order</button>
               )}
             </li>
-          );
-        })}
+        ))}
       </ul>
     </div>
   );

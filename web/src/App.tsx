@@ -5,6 +5,7 @@ import Browse from "./Browse";
 import CartPanel from "./CartPanel";
 import Chat from "./Chat";
 import Orders from "./Orders";
+import { currentTheme, pickTheme } from "./theme";
 import Welcome from "./Welcome";
 
 const PAGES = { chat: "Genie", browse: "Restaurants", orders: "Orders", account: "Account" };
@@ -22,6 +23,7 @@ export default function App() {
   const [page, setPage] = useState(pageInUrl);
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [theme, setTheme] = useState(currentTheme);
   const [reviewRequest, setReviewRequest] = useState(0);
 
   const refreshCart = useCallback(async () => {
@@ -84,6 +86,16 @@ export default function App() {
             </a>
           ))}
         </nav>
+        <button
+          className="theme"
+          onClick={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            pickTheme(next);
+            setTheme(next);
+          }}
+        >
+          {theme === "dark" ? "Light theme" : "Dark theme"}
+        </button>
         <button className="cart-button" onClick={() => setCartOpen(true)}>
           Cart{count > 0 && ` · ${count}`}
         </button>

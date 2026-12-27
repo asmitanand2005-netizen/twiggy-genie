@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, call, chat, type Dish, type Message, type Profile, type Step } from "./api";
 import DishCard from "./DishCard";
+import { LiveOrder } from "./Orders";
 
 const SAVED = "twiggy_chat"; // the conversation id, so a reload shows the same chat
 const IDEAS = [
@@ -10,15 +11,15 @@ const IDEAS = [
 ];
 const NOTHING = { dishes: [], preview: null, order: null, trace: [] };
 
-const NAMES: Record<string, string> = {
-  search_restaurants: "Searched restaurants",
-  get_menu: "Read a menu",
-  add_to_cart: "Changed the cart",
-  view_cart: "Looked at the cart",
-  preview_order: "Checked the order",
-  place_order: "Sent your yes",
-  track_order: "Tracked the order",
-  cancel_order: "Cancelled the order",
+const DOING: Record<string, string> = {
+  search_restaurants: "Searching restaurants",
+  get_menu: "Reading the menu",
+  add_to_cart: "Changing the cart",
+  view_cart: "Looking at the cart",
+  preview_order: "Working out the bill",
+  place_order: "Placing the order",
+  track_order: "Checking the order",
+  cancel_order: "Cancelling the order",
 };
 
 export default function Chat(props: {
@@ -168,6 +169,7 @@ export default function Chat(props: {
                     : `Yes, order for ₹${preview.total}`}
                 </button>
               )}
+              {message.order && <LiveOrder id={message.order.order_id} />}
               {message.trace.length > 0 && <Trace steps={message.trace} />}
             </article>
           );
@@ -175,7 +177,7 @@ export default function Chat(props: {
         {busy && (
           <article className="assistant">
             <p className="text thinking">Genie is on it…</p>
-            {steps.length > 0 && <Trace steps={steps} open />}
+            {steps.length > 0 && <Trace steps={steps} live />}
           </article>
         )}
         {problem && (
@@ -206,25 +208,55 @@ export default function Chat(props: {
   );
 }
 
-/** What Genie did: every tool call, with what it sent and what came back. */
-function Trace({ steps, open = false }: { steps: Step[]; open?: boolean }) {
+// What says most about a reply comes first. The other steps only lead up to it.
+const TELLING = [
+  "cancel_order",
+  "place_order",
+  "track_order",
+  "search_restaurants",
+  "add_to_cart",
+  "preview_order",
+];
+
+/** The one step that sums up a closed list: a refusal, or the most telling step. */
+function mostTelling(steps: Step[]): Step {
+  const rank = (step: Step) => (step.refused ? -1 : (TELLING.indexOf(step.name) + 99) % 99);
+  return steps.reduce((best, step) => (rank(step) <= rank(best) ? step : best));
+}
+
+/** What Genie did, in plain words. Closed, it is one line. The code is one click deeper. */
+function Trace({ steps, live = false }: { steps: Step[]; live?: boolean }) {
+  if (steps.length === 1 && !live) return <Row step={steps[0]} />;
+  const rows = (
+    <ol>
+      {steps.map((step) => (
+        <li key={step.call_id}>
+          <Row step={step} />
+        </li>
+      ))}
+    </ol>
+  );
+  if (live) return <div className="trace">{rows}</div>;
   return (
-    <details className="trace" open={open}>
+    <details className="trace">
       <summary>
-        {steps.length} {steps.length === 1 ? "step" : "steps"}
+        {mostTelling(steps).summary} <span className="count">{steps.length} steps</span>
       </summary>
-      <ol>
-        {steps.map((step) => (
-          <li key={step.call_id} className={step.ok === false ? "refused" : ""}>
-            <span>{NAMES[step.name] ?? step.name}</span>
-            {step.ok !== undefined && <span className="ms">{step.ms} ms</span>}
-            <code>
-              {step.name}({JSON.stringify(step.arguments).slice(1, -1)})
-            </code>
-            <p>{step.summary ?? "Working…"}</p>
-          </li>
-        ))}
-      </ol>
+      {rows}
+    </details>
+  );
+}
+
+/** One tool call. It opens to show exactly which tool ran and what it was given. */
+function Row({ step }: { step: Step }) {
+  if (!step.summary) return <p className="trace">{DOING[step.name] ?? step.name}…</p>;
+  return (
+    <details className={`trace ${step.refused ? "refused" : ""}`}>
+      <summary>{step.summary}</summary>
+      {step.detail && <p>{step.detail}</p>}
+      <code>
+        {step.name}({JSON.stringify(step.arguments).slice(1, -1)}) · {step.ms} ms
+      </code>
     </details>
   );
 }

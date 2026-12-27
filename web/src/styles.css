@@ -1,4 +1,7 @@
 :root {
+  --band: #12372a; /* the header and the main buttons, dark in both themes */
+  --band-hover: #1d5140;
+  --action: #12372a;
   --leaf: #12372a;
   --leaf-soft: #dfeae3;
   --turmeric: #f4b400;
@@ -8,6 +11,13 @@
   --ink: #17231d;
   --quiet: #55655c;
   --line: #d3dfd7;
+  --edge: #8a9c91;
+  --warn: #fdf0c8;
+  --bad: #fbe4e2;
+  --bad-ink: #7a1712;
+  --veg: #1b7a3d;
+  --egg: #a86a00;
+  --meat: #9c2a1a;
   --head: "Bricolage Grotesque Variable", system-ui, sans-serif;
   color-scheme: light;
   font-family: "Figtree Variable", system-ui, sans-serif;
@@ -15,6 +25,26 @@
   line-height: 1.5;
   color: var(--ink);
   background: var(--page);
+}
+:root[data-theme="dark"] {
+  --band: #0d2a20;
+  --action: #2a7355;
+  --leaf: #a9d8bf;
+  --leaf-soft: #1c3a2e;
+  --chilli: #ff9d92;
+  --page: #0f1713;
+  --card: #18221d;
+  --ink: #e8f0eb;
+  --quiet: #a3b5ab;
+  --line: #2c3b33;
+  --edge: #6a7f74;
+  --warn: #3f3410;
+  --bad: #45201d;
+  --bad-ink: #ffd0cb;
+  --veg: #5fce87;
+  --egg: #eab04a;
+  --meat: #f08a78;
+  color-scheme: dark;
 }
 
 * {
@@ -83,11 +113,12 @@ button:hover:not(:disabled) {
   background: var(--leaf-soft);
 }
 button.primary {
-  background: var(--leaf);
+  border-color: var(--action);
+  background: var(--action);
   color: #fff;
 }
 button.primary:hover:not(:disabled) {
-  background: #1d5140;
+  background: var(--band-hover);
 }
 button.link {
   border: 0;
@@ -109,7 +140,7 @@ select {
   width: 100%;
   min-height: 2.75rem;
   padding: 0 0.75rem;
-  border: 1px solid #8a9c91;
+  border: 1px solid var(--edge);
   border-radius: 0.6rem;
   background: var(--card);
 }
@@ -141,7 +172,7 @@ legend {
   gap: 0.4rem;
   min-height: 2.5rem;
   padding: 0 0.9rem;
-  border: 1px solid #8a9c91;
+  border: 1px solid var(--edge);
   border-radius: 2rem;
   background: var(--card);
   font-weight: 500;
@@ -166,14 +197,14 @@ legend {
 .warning {
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
-  background: #fdf0c8;
+  background: var(--warn);
   font-size: 0.92rem;
 }
 .problem {
   padding: 0.6rem 0.8rem;
   border-radius: 0.5rem;
-  background: #fbe4e2;
-  color: #7a1712;
+  background: var(--bad);
+  color: var(--bad-ink);
 }
 .splash {
   display: grid;
@@ -202,7 +233,7 @@ legend {
   flex-direction: column;
   gap: 1.5rem;
   padding: clamp(1.5rem, 5vw, 4rem);
-  background: var(--leaf);
+  background: var(--band);
   color: #eef5f0;
 }
 .pitch .logo {
@@ -230,7 +261,7 @@ legend {
   padding: 0.55rem 1rem;
   border-radius: 1.1rem 1.1rem 0.25rem 1.1rem;
   background: var(--turmeric);
-  color: var(--leaf);
+  color: #12372a;
   font-weight: 600;
 }
 .sample li:nth-child(2) {
@@ -259,7 +290,7 @@ header {
   align-items: center;
   gap: 1.5rem;
   padding: 0.6rem 1.25rem;
-  background: var(--leaf);
+  background: var(--band);
   color: #eef5f0;
 }
 header .logo {
@@ -276,15 +307,24 @@ nav a {
   font-weight: 600;
 }
 nav a:hover {
-  background: #1d5140;
+  background: var(--band-hover);
 }
 nav a[aria-current] {
   background: #eef5f0;
-  color: var(--leaf);
+  color: #12372a;
+}
+.theme {
+  margin-left: auto;
+  border-color: transparent;
+  background: none;
+  color: inherit;
+  white-space: nowrap;
+}
+.theme:hover:not(:disabled) {
+  background: var(--band-hover);
 }
 .cart-button {
   display: none;
-  margin-left: auto;
   white-space: nowrap;
 }
 .columns {
@@ -392,27 +432,29 @@ main {
   cursor: pointer;
 }
 .trace ol {
+  padding-left: 0.9rem;
   border-left: 2px solid var(--line);
 }
-.trace li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0 1rem;
-  padding: 0.4rem 0 0.4rem 0.9rem;
+.trace code {
+  display: block;
+  padding: 0.2rem 0 0.5rem 1rem;
+  overflow-wrap: anywhere;
 }
-.trace li > span:first-child {
-  color: var(--ink);
-  font-weight: 600;
+.trace details > p {
+  padding-left: 1rem;
 }
-.trace code,
-.trace p {
-  grid-column: 1 / -1;
+.trace .count {
+  margin-left: 0.4rem;
+  white-space: nowrap;
+  opacity: 0.75;
 }
-.trace .refused p {
+.trace.refused > summary {
   color: var(--chilli);
 }
-.ms {
-  font-variant-numeric: tabular-nums;
+.live-order {
+  display: grid;
+  gap: 0.4rem;
+  width: min(100%, 22rem);
 }
 code {
   overflow-wrap: anywhere;
@@ -456,13 +498,13 @@ code {
   vertical-align: -0.1rem;
 }
 .mark.veg {
-  color: #1b7a3d;
+  color: var(--veg);
 }
 .mark.egg {
-  color: #a86a00;
+  color: var(--egg);
 }
 .mark.nonveg {
-  color: #9c2a1a;
+  color: var(--meat);
 }
 
 /* Cart */
